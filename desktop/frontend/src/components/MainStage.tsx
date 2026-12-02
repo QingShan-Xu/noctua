@@ -1,0 +1,1239 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  FolderOpen,
+  LayoutGrid,
+  List,
+  Loader2,
+  Trash2,
+  XCircle,
+} from "lucide-react";
+import {
+  bookRef,
+  bridge,
+  coverProxyUrl,
+  findMatchingLocalBook,
+  formatBytes,
+  localCoverUrl,
+} from "../lib/bridge";
+import type { HistoryItem, LocalBook, TransferTask, ZLibBook } from "../types";
+import { AnimDownloadBookIcon, AnimLoupeIcon, AnimQuillIcon } from "./AnimatedBookIcons";
+import {
+  BookCard,
+  BookRow,
+  ImportBookCard,
+  ImportBookRow,
+  type InlineTaskProgress,
+} from "./BookCard";
+import {
+  BookMarkEmblem,
+  PageTurnLoader,
+  ScanningLoupeBooksVignette,
+  SteamingTeaBooksVignette,
+} from "./BookMotion";
+import type { NavMode } from "./LibrarySidebar";
+
+export type DiscoverFilter = "all" | "popular" | "recommended";
+
+interface MainStageProps {
+  navMode: NavMode;
+  viewLayout: "grid" | "list";
+  onViewLayoutChange: (layout: "grid" | "list") => void;
+  discoverFilter: DiscoverFilter;
+  onDiscoverFilterChange: (filter: DiscoverFilter) => void;
+  libraryFormatFilter: string;
+  onLibraryFormatChange: (fmt: string) => void;
+  popular: ZLibBook[];
+  recommended: ZLibBook[];
+  favorites: ZLibBook[];
+  historyItems: HistoryItem[];
+  feedLoading: boolean;
+  searchQuery: string;
+  searchBooks: ZLibBook[];
+  searchPage: number;
+  searchTotalPages: number;
+  searching: boolean;
+  searchError: string;
+  formatFilter: string;
+  langFilter: string;
+  orderFilter: string;
+  onFormatChange: (fmt: string) => void;
+  onLangChange: (lang: string) => void;
+  onOrderChange: (order: string) => void;
+  onSearchPage: (page: number) => void;
+  localBooks: LocalBook[];
+  tasks: TransferTask[];
+  isDraggingFiles: boolean;
+  selectedOnlineRef?: string;
+  selectedLocalPath?: string;
+  onSelectOnline: (book: ZLibBook) => void;
+  onSelectLocal: (book: LocalBook) => void;
+  onQuickDownload: (book: ZLibBook) => void;
+  onOpenBook: (path: string) => void;
+  onImportLocal: () => void;
+  onOpenScraper: (book: LocalBook) => void;
+  onDeleteHistory: (item: HistoryItem) => void;
+  onClearFinishedTasks: () => void;
+}
+
+const FORMATS = ["", "EPUB", "PDF", "MOBI", "AZW3", "TXT"];
+const LOCAL_CHIPS = ["", "EPUB", "PDF", "MOBI", "AZW3"];
+const LANGUAGES = [
+  { value: "", label: "全部语言" },
+  { value: "chinese", label: "中文" },
+  { value: "english", label: "English" },
+  { value: "japanese", label: "日本語" },
+];
+const ORDERS = [
+  { value: "popular", label: "按热度" },
+  { value: "bestmatch", label: "最佳匹配" },
+  { value: "date_created", label: "最新上传" },
+  { value: "year", label: "出版年份" },
+];
+
+function findRunningOnlineProgress(
+  book: ZLibBook,
+  tasks: TransferTask[],
+): InlineTaskProgress | undefined {
+  const ref = bookRef(book);
+  if (!ref) return undefined;
+  const active = tasks.find(
+    (t) => t.book_ref === ref && (t.status === "running" || t.status === "queued"),
+  );
+  if (!active) return undefined;
+  return {
+    status: active.status,
+    percent: active.percent,
+    label: active.kind === "download" ? "下载中" : "传书中",
+  };
+}
+
+function cleanAuthorName(raw?: string): string {
+  if (!raw) return "";
+  return raw.replace(/^(.+?)\s*\[(\1)\]$/, "$1").trim();
+}
+
+function normalizeWorkKey(book: ZLibBook): string {
+  let title = (book.name || "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (!title) return "";
+  title = title
+    .replace(/\s*[:：]\s*a\s+[^:：]+?\s+novel$/i, "")
+    .replace(/(?:\s*[\(（][^\)）]{4,}[\)）])+$/, "")
+    .trim();
+  if (title.length >= 4) {
+    return title;
+  }
+  const primaryAuthor = cleanAuthorName(book.authors?.[0])
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+  return `${title}::${primaryAuthor}`;
+}
+
+export function dedupeShelfBooks(
+  books: ZLibBook[],
+  excludeBooks: ZLibBook[] = [],
+): ZLibBook[] {
+  const seenRefs = new Set<string>();
+  const seenWorks = new Set<string>();
+  for (const ex of excludeBooks) {
+    const ref = bookRef(ex);
+    if (ref) seenRefs.add(ref);
+    const wk = normalizeWorkKey(ex);
+    if (wk) seenWorks.add(wk);
+  }
+  const out: ZLibBook[] = [];
+  for (const b of books) {
+    const ref = bookRef(b);
+    if (ref && seenRefs.has(ref)) continue;
+    const wk = normalizeWorkKey(b);
+    if (wk && seenWorks.has(wk)) continue;
+    if (ref) seenRefs.add(ref);
+    if (wk) seenWorks.add(wk);
+    out.push(b);
+  }
+  return out;
+}
+
+export function historyItemToZLibBook(item: HistoryItem): ZLibBook {
+  return {
+    id: item.id || "",
+    hash: item.hash,
+    url: item.url,
+    name: item.name,
+    authors: item.authors,
+    extension: item.extension,
+    size: item.size,
+    download_url: item.download_url,
+    isbn: item.isbn,
+    isbn_10: item.isbn_10,
+    isbn_13: item.isbn_13,
+  };
+}
+
+const ALL_INITIAL_COUNT = 20;
+const ALL_LOAD_STEP = 20;
+const TAB_INITIAL_COUNT = 25;
+const TAB_LOAD_STEP = 25;
+
+export function MainStage({
+  navMode,
+  viewLayout,
+  onViewLayoutChange,
+  discoverFilter,
+  onDiscoverFilterChange,
+  libraryFormatFilter,
+  onLibraryFormatChange,
+  popular,
+  recommended,
+  favorites,
+  historyItems,
+  feedLoading,
+  searchQuery,
+  searchBooks,
+  searchPage,
+  searchTotalPages,
+  searching,
+  searchError,
+  formatFilter,
+  langFilter,
+  orderFilter,
+  onFormatChange,
+  onLangChange,
+  onOrderChange,
+  onSearchPage,
+  localBooks,
+  tasks,
+  isDraggingFiles,
+  selectedOnlineRef,
+  selectedLocalPath,
+  onSelectOnline,
+  onSelectLocal,
+  onQuickDownload,
+  onOpenBook,
+  onImportLocal,
+  onOpenScraper,
+  onDeleteHistory,
+  onClearFinishedTasks,
+}: MainStageProps) {
+  const [libraryFilterText, setLibraryFilterText] = useState("");
+  const [transferTab, setTransferTab] = useState<"all" | "active" | "history">("all");
+  const [recExtra, setRecExtra] = useState(0);
+  const [popExtra, setPopExtra] = useState(0);
+  const discoverScrollRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    setRecExtra(0);
+    setPopExtra(0);
+    discoverScrollRef.current?.scrollTo({ top: 0 });
+  }, [discoverFilter]);
+
+  const dedupedRecommended = useMemo(() => dedupeShelfBooks(recommended), [recommended]);
+  const dedupedPopular = useMemo(
+    () =>
+      dedupeShelfBooks(
+        popular,
+        discoverFilter === "all" ? dedupedRecommended : [],
+      ),
+    [popular, discoverFilter, dedupedRecommended],
+  );
+
+  const baseCount = discoverFilter === "all" ? ALL_INITIAL_COUNT : TAB_INITIAL_COUNT;
+  const loadStep = discoverFilter === "all" ? ALL_LOAD_STEP : TAB_LOAD_STEP;
+  const visibleRecommendedCount = baseCount + recExtra;
+  const visiblePopularCount = baseCount + popExtra;
+
+  const handleLoadMoreRecommended = useCallback(() => {
+    setRecExtra((n) => n + loadStep);
+  }, [loadStep]);
+
+  const handleLoadMorePopular = useCallback(() => {
+    setPopExtra((n) => n + loadStep);
+  }, [loadStep]);
+
+  const filteredLocal = useMemo(() => {
+    const kw = libraryFilterText.trim().toLowerCase();
+    return localBooks.filter((b) => {
+      if (libraryFormatFilter && b.format.toUpperCase() !== libraryFormatFilter) {
+        return false;
+      }
+      if (!kw) return true;
+      return (
+        b.title.toLowerCase().includes(kw) ||
+        b.file_name.toLowerCase().includes(kw) ||
+        (b.authors || []).some((a) => a.toLowerCase().includes(kw))
+      );
+    });
+  }, [localBooks, libraryFormatFilter, libraryFilterText]);
+
+  const showImportSlot = libraryFilterText.trim() === "";
+
+  // 1. Local Library Canvas
+  if (navMode === "library") {
+    return (
+      <main className="@container flex-1 overflow-y-auto bg-[var(--bg-canvas)] px-7 py-6">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-baseline gap-3">
+            <h1 className="font-editorial text-2xl font-bold text-[var(--text-primary)]">
+              本地藏书
+            </h1>
+            <span className="text-[15px] font-medium text-[var(--text-muted)]">
+              {filteredLocal.length} 本
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <div className="group flex h-9 items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 focus-within:border-[var(--accent)]">
+              <AnimLoupeIcon className="h-4 w-4 text-[var(--text-muted)] group-focus-within:text-[var(--accent)]" />
+              <input
+                type="text"
+                value={libraryFilterText}
+                onChange={(e) => setLibraryFilterText(e.target.value)}
+                placeholder="筛选书名或作者…"
+                className="w-48 bg-transparent text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none"
+              />
+            </div>
+            <ViewLayoutSwitcher viewLayout={viewLayout} onChange={onViewLayoutChange} />
+          </div>
+        </div>
+
+        {/* Format chips */}
+        <div className="mb-6 flex flex-wrap items-center gap-2">
+          {LOCAL_CHIPS.map((fmt) => (
+            <button
+              key={fmt || "ALL"}
+              type="button"
+              onClick={() => onLibraryFormatChange(fmt)}
+              className={`rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-colors ${
+                libraryFormatFilter === fmt
+                  ? "bg-[var(--cta-bg)] text-[var(--cta-fg)]"
+                  : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              {fmt || "全部"}
+            </button>
+          ))}
+        </div>
+
+        {!showImportSlot && filteredLocal.length === 0 ? (
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+            <ScanningLoupeBooksVignette label="没有匹配的本地藏书" />
+          </div>
+        ) : viewLayout === "list" ? (
+          <div className="space-y-2.5">
+            {showImportSlot && (
+              <ImportBookRow onImport={onImportLocal} isDragging={isDraggingFiles} />
+            )}
+            {filteredLocal.map((book) => (
+              <BookRow
+                key={book.path}
+                title={book.title}
+                subtitle={[book.authors?.join("、") || "未知作者", book.publisher]
+                  .filter(Boolean)
+                  .join(" · ")}
+                metaTags={[book.format, formatBytes(book.size)]}
+                coverSrc={book.has_cover ? localCoverUrl(book.path, book.mod_time) : undefined}
+                authors={book.authors}
+                active={selectedLocalPath === book.path}
+                onSelect={() => onSelectLocal(book)}
+                onDoubleClick={() => onOpenBook(book.path)}
+                action={
+                  <button
+                    type="button"
+                    onClick={() => onOpenScraper(book)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  >
+                    <AnimQuillIcon className="h-4 w-4 text-[var(--accent)]" />
+                    匹配信息
+                  </button>
+                }
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-x-4 gap-y-6 @md:grid-cols-3 @xl:grid-cols-4 @4xl:grid-cols-5">
+            {showImportSlot && (
+              <ImportBookCard
+                onImport={onImportLocal}
+                staggerIndex={0}
+                isDragging={isDraggingFiles}
+              />
+            )}
+            {filteredLocal.map((book, idx) => (
+              <BookCard
+                key={book.path}
+                title={book.title}
+                subtitle={[book.authors?.join("、") || "未知作者", formatBytes(book.size)].join(
+                  " · ",
+                )}
+                badge={book.format}
+                coverSrc={book.has_cover ? localCoverUrl(book.path, book.mod_time) : undefined}
+                authors={book.authors}
+                active={selectedLocalPath === book.path}
+                staggerIndex={showImportSlot ? idx + 1 : idx}
+                onSelect={() => onSelectLocal(book)}
+                onDoubleClick={() => onOpenBook(book.path)}
+                onPrimaryAction={() => onOpenScraper(book)}
+                primaryLabel="匹配信息"
+                primaryKind="scrape"
+              />
+            ))}
+          </div>
+        )}
+      </main>
+    );
+  }
+
+  // 2. Search Results Canvas
+  if (navMode === "search") {
+    return (
+      <main className="@container flex-1 overflow-y-auto bg-[var(--bg-canvas)] px-7 py-6">
+        {/* Filter Bar */}
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {FORMATS.map((f) => (
+              <button
+                key={f || "ALL"}
+                type="button"
+                onClick={() => onFormatChange(f)}
+                className={`rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-colors ${
+                  formatFilter === f
+                    ? "bg-[var(--cta-bg)] text-[var(--cta-fg)]"
+                    : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {f || "全部"}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <select
+              value={langFilter}
+              onChange={(e) => onLangChange(e.target.value)}
+              className="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm font-medium text-[var(--text-primary)] outline-none"
+            >
+              {LANGUAGES.map((l) => (
+                <option key={l.value} value={l.value}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
+            <select
+              value={orderFilter}
+              onChange={(e) => onOrderChange(e.target.value)}
+              className="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm font-medium text-[var(--text-primary)] outline-none"
+            >
+              {ORDERS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="mb-5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <BookMarkEmblem spinning={searching} className="h-6 w-6 text-[var(--accent)]" />
+            <h1 className="font-editorial text-2xl font-bold text-[var(--text-primary)]">
+              搜索：{searchQuery}
+            </h1>
+          </div>
+          <ViewLayoutSwitcher viewLayout={viewLayout} onChange={onViewLayoutChange} />
+        </div>
+
+        {searchError && (
+          <div className="mb-5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-[15px] font-medium text-rose-600 dark:text-rose-300">
+            {searchError}
+          </div>
+        )}
+
+        {searching ? (
+          <PageTurnLoader label="翻找书海…" />
+        ) : searchBooks.length === 0 ? (
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+            <ScanningLoupeBooksVignette label="没有找到匹配书籍" />
+          </div>
+        ) : (
+          <>
+            {viewLayout === "list" ? (
+              <div className="space-y-2.5">
+                {searchBooks.map((book, idx) => {
+                  const ref = bookRef(book);
+                  const matched = findMatchingLocalBook(book, localBooks, tasks);
+                  const prog = findRunningOnlineProgress(book, tasks);
+                  return (
+                    <BookRow
+                      key={ref || `${book.name}-${idx}`}
+                      title={book.name}
+                      subtitle={[book.authors?.join("、") || "未知作者", book.publisher, book.year]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      metaTags={[book.extension?.toUpperCase() || "", book.size || ""].filter(
+                        Boolean,
+                      )}
+                      coverSrc={coverProxyUrl(book.cover, "zlib")}
+                      authors={book.authors}
+                      active={selectedOnlineRef === ref}
+                      inLibrary={Boolean(matched)}
+                      onSelect={() => onSelectOnline(book)}
+                      action={
+                        <OnlineRowActionButton
+                          matched={matched}
+                          progress={prog}
+                          onOpenBook={onOpenBook}
+                          onQuickDownload={() => onQuickDownload(book)}
+                        />
+                      }
+                    />
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-x-4 gap-y-6 @md:grid-cols-3 @xl:grid-cols-4 @4xl:grid-cols-5">
+                {searchBooks.map((book, idx) => {
+                  const ref = bookRef(book);
+                  const matched = findMatchingLocalBook(book, localBooks, tasks);
+                  const prog = findRunningOnlineProgress(book, tasks);
+                  return (
+                    <BookCard
+                      key={ref || `${book.name}-${idx}`}
+                      title={book.name}
+                      subtitle={[cleanAuthorName(book.authors?.[0]) || "未知作者", book.size]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      badge={book.extension?.toUpperCase()}
+                      coverSrc={coverProxyUrl(book.cover, "zlib")}
+                      authors={book.authors}
+                      active={selectedOnlineRef === ref}
+                      inLibrary={Boolean(matched)}
+                      taskProgress={prog}
+                      staggerIndex={idx}
+                      onSelect={() => onSelectOnline(book)}
+                      onPrimaryAction={() =>
+                        matched ? onOpenBook(matched.path) : onQuickDownload(book)
+                      }
+                      primaryLabel={matched ? "打开阅读" : "下载"}
+                      primaryKind={matched ? "open" : "download"}
+                    />
+                  );
+                })}
+              </div>
+            )}
+
+            {searchTotalPages > 1 && (
+              <div className="mt-8 flex items-center justify-center gap-4">
+                <button
+                  type="button"
+                  disabled={searchPage <= 1}
+                  onClick={() => onSearchPage(searchPage - 1)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  上一页
+                </button>
+                <span className="text-[15px] font-semibold text-[var(--text-secondary)]">
+                  {searchPage} / {searchTotalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={searchPage >= searchTotalPages}
+                  onClick={() => onSearchPage(searchPage + 1)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40"
+                >
+                  下一页
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </main>
+    );
+  }
+
+  // 3. Cloud Favorites
+  if (navMode === "favorites") {
+    return (
+      <main className="@container flex-1 overflow-y-auto bg-[var(--bg-canvas)] px-7 py-6">
+        <div className="mb-5 flex items-center justify-between gap-3">
+          <h1 className="font-editorial text-2xl font-bold text-[var(--text-primary)]">
+            云端收藏
+          </h1>
+          <ViewLayoutSwitcher viewLayout={viewLayout} onChange={onViewLayoutChange} />
+        </div>
+        <BookCollectionSection
+          title="云端收藏"
+          showHeader={false}
+          books={favorites}
+          localBooks={localBooks}
+          tasks={tasks}
+          loading={feedLoading}
+          viewLayout={viewLayout}
+          selectedOnlineRef={selectedOnlineRef}
+          onSelectOnline={onSelectOnline}
+          onQuickDownload={onQuickDownload}
+          onOpenBook={onOpenBook}
+        />
+      </main>
+    );
+  }
+
+  // 4. Unified Transfers & Download History Page
+  if (navMode === "transfers") {
+    const runningTasks = tasks.filter(
+      (t) => t.status === "running" || t.status === "queued",
+    );
+    const hasFinishedTasks = tasks.some(
+      (t) => t.status !== "running" && t.status !== "queued",
+    );
+    const showActiveSection =
+      transferTab === "active" || (transferTab === "all" && tasks.length > 0);
+    const showHistorySection =
+      transferTab === "history" || transferTab === "all";
+
+    return (
+      <main className="@container flex-1 overflow-y-auto bg-[var(--bg-canvas)] px-7 py-6">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <h1 className="font-editorial text-2xl font-bold text-[var(--text-primary)]">
+              传输列表
+            </h1>
+            {runningTasks.length > 0 && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3 py-1 text-sm font-semibold text-[var(--accent)]">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                {runningTasks.length} 项进行中
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1">
+              {(
+                [
+                  { id: "all", label: "全部", count: null },
+                  {
+                    id: "active",
+                    label: "正在传输",
+                    count: tasks.length > 0 ? tasks.length : null,
+                  },
+                  {
+                    id: "history",
+                    label: "下载历史",
+                    count: historyItems.length > 0 ? historyItems.length : null,
+                  },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setTransferTab(tab.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1 text-sm font-semibold transition-colors ${
+                    transferTab === tab.id
+                      ? "bg-[var(--cta-bg)] text-[var(--cta-fg)]"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {tab.count !== null && (
+                    <span
+                      className={`tabular-nums ${
+                        transferTab === tab.id
+                          ? "opacity-80"
+                          : "text-[var(--text-muted)]"
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+
+            {hasFinishedTasks && (
+              <button
+                type="button"
+                onClick={onClearFinishedTasks}
+                className="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-sm font-semibold text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              >
+                清空已完成
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Section A: Active & Recent Session Transfers */}
+        {showActiveSection && (
+          <section className={showHistorySection ? "mb-7" : ""}>
+            {transferTab === "all" && (
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-[15px] font-semibold text-[var(--text-secondary)]">
+                  本次传输 ({tasks.length})
+                </h2>
+              </div>
+            )}
+
+            {tasks.length === 0 ? (
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                <SteamingTeaBooksVignette label="当前没有正在进行的传输" />
+              </div>
+            ) : (
+              <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                {tasks.map((t) => {
+                  const isRunning =
+                    t.status === "running" || t.status === "queued";
+                  const kindLabel =
+                    t.kind === "download"
+                      ? "下载"
+                      : t.kind === "weread"
+                        ? "微信读书"
+                        : "Kindle";
+
+                  return (
+                    <div
+                      key={t.id}
+                      className="flex flex-col gap-2.5 px-5 py-4 transition-colors hover:bg-[var(--bg-subtle)]/40"
+                    >
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="flex min-w-0 flex-1 items-start gap-3">
+                          <div className="mt-0.5 shrink-0">
+                            {isRunning ? (
+                              <Loader2 className="h-4.5 w-4.5 animate-spin text-[var(--accent)]" />
+                            ) : t.status === "completed" ? (
+                              <CheckCircle2 className="h-4.5 w-4.5 text-emerald-500" />
+                            ) : (
+                              <XCircle className="h-4.5 w-4.5 text-rose-500" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span className="truncate text-[15.5px] font-semibold text-[var(--text-primary)]">
+                                {t.title}
+                              </span>
+                              <span className="shrink-0 rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 text-sm font-medium text-[var(--text-secondary)]">
+                                {kindLabel}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-[var(--text-secondary)]">
+                              <span>{t.stage_text || t.status}</span>
+                              {t.total > 0 && (
+                                <span className="tabular-nums text-[var(--text-muted)]">
+                                  · {formatBytes(t.written)} / {formatBytes(t.total)}
+                                </span>
+                              )}
+                            </div>
+                            {t.error && (
+                              <div className="mt-1 text-sm text-rose-600 dark:text-rose-400">
+                                {t.error}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-2">
+                          {isRunning && (
+                            <>
+                              <span className="text-sm font-semibold tabular-nums text-[var(--accent)]">
+                                {t.percent.toFixed(0)}%
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => bridge.cancelTask(t.id)}
+                                className="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 text-sm font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-rose-500"
+                              >
+                                取消
+                              </button>
+                            </>
+                          )}
+                          {t.status === "completed" && t.file_path && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => t.file_path && onOpenBook(t.file_path)}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--cta-bg)] px-3.5 text-sm font-semibold text-[var(--cta-fg)] hover:opacity-90"
+                              >
+                                <ExternalLink className="h-4 w-4" />
+                                打开阅读
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => t.file_path && bridge.revealInFinder(t.file_path)}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                              >
+                                <FolderOpen className="h-4 w-4" />
+                                定位
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      {isRunning && (
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                          <div
+                            className="h-full rounded-full bg-[var(--accent)] transition-all duration-200"
+                            style={{
+                              width: `${Math.max(4, Math.min(100, t.percent))}%`,
+                            }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Section B: Cloud Download History (Clickable Rows + Provenance Aware) */}
+        {showHistorySection && (
+          <section>
+            {transferTab === "all" && tasks.length > 0 && (
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-[15px] font-semibold text-[var(--text-secondary)]">
+                  下载历史 ({historyItems.length})
+                </h2>
+              </div>
+            )}
+
+            {historyItems.length === 0 ? (
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                <SteamingTeaBooksVignette label="暂无下载历史" />
+              </div>
+            ) : (
+              <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                {historyItems.map((item, idx) => {
+                  const asBook = historyItemToZLibBook(item);
+                  const ref = bookRef(asBook);
+                  const matched = findMatchingLocalBook(asBook, localBooks, tasks);
+                  const prog = findRunningOnlineProgress(asBook, tasks);
+                  const active = Boolean(ref && selectedOnlineRef === ref);
+
+                  return (
+                    <div
+                      key={`${item.id}-${item.date}-${idx}`}
+                      onClick={() => {
+                        if (item.id) onSelectOnline(asBook);
+                      }}
+                      className={`flex items-center justify-between gap-4 px-5 py-3.5 transition-colors ${
+                        item.id ? "cursor-pointer" : ""
+                      } ${
+                        active
+                          ? "bg-[var(--accent-soft)]"
+                          : "hover:bg-[var(--bg-subtle)]/60"
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`truncate text-[15.5px] font-semibold ${
+                              active ? "text-[var(--accent)]" : "text-[var(--text-primary)]"
+                            }`}
+                          >
+                            {item.name}
+                          </span>
+                          {matched && (
+                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-emerald-500/15 px-2 py-0.5 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+                              <Check className="h-3.5 w-3.5" />
+                              已入库
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 truncate text-sm text-[var(--text-secondary)]">
+                          {[item.authors?.join("、"), item.extension?.toUpperCase(), item.size, item.date]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </div>
+                      </div>
+
+                      <div
+                        className="flex shrink-0 items-center gap-2"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {item.id && (
+                          <OnlineRowActionButton
+                            matched={matched}
+                            progress={prog}
+                            onOpenBook={onOpenBook}
+                            onQuickDownload={() => onQuickDownload(asBook)}
+                          />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onDeleteHistory(item)}
+                          className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-rose-500"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+      </main>
+    );
+  }
+
+  // 5. Default Discover Shelves ("为你推荐" first, "热门排行" second; 20/section on home, infinite scroll in tabs)
+  return (
+    <main
+      ref={discoverScrollRef}
+      className="@container flex-1 overflow-y-auto bg-[var(--bg-canvas)] px-7 py-6"
+    >
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <BookMarkEmblem spinning={feedLoading} className="h-6 w-6 text-[var(--accent)]" />
+          <h1 className="font-editorial text-2xl font-bold text-[var(--text-primary)]">
+            精选书架
+          </h1>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1">
+            {[
+              { id: "all" as const, label: "全部" },
+              { id: "recommended" as const, label: "为你推荐" },
+              { id: "popular" as const, label: "热门排行" },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => onDiscoverFilterChange(tab.id)}
+                className={`rounded-md px-3.5 py-1 text-sm font-semibold transition-colors ${
+                  discoverFilter === tab.id
+                    ? "bg-[var(--cta-bg)] text-[var(--cta-fg)]"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <ViewLayoutSwitcher viewLayout={viewLayout} onChange={onViewLayoutChange} />
+        </div>
+      </div>
+
+      <div className={discoverFilter === "all" ? "space-y-8" : ""}>
+        {(discoverFilter === "all" || discoverFilter === "recommended") && (
+          <BookCollectionSection
+            title="为你推荐"
+            showHeader={discoverFilter === "all"}
+            books={dedupedRecommended}
+            visibleLimit={visibleRecommendedCount}
+            infiniteScroll={discoverFilter !== "all"}
+            scrollRootRef={discoverScrollRef}
+            onLoadMore={handleLoadMoreRecommended}
+            onViewAll={
+              discoverFilter === "all" && dedupedRecommended.length > visibleRecommendedCount
+                ? () => onDiscoverFilterChange("recommended")
+                : undefined
+            }
+            localBooks={localBooks}
+            tasks={tasks}
+            loading={feedLoading}
+            viewLayout={viewLayout}
+            selectedOnlineRef={selectedOnlineRef}
+            onSelectOnline={onSelectOnline}
+            onQuickDownload={onQuickDownload}
+            onOpenBook={onOpenBook}
+          />
+        )}
+        {(discoverFilter === "all" || discoverFilter === "popular") && (
+          <BookCollectionSection
+            title="热门排行"
+            showHeader={discoverFilter === "all"}
+            books={dedupedPopular}
+            visibleLimit={visiblePopularCount}
+            infiniteScroll={discoverFilter !== "all"}
+            scrollRootRef={discoverScrollRef}
+            onLoadMore={handleLoadMorePopular}
+            onViewAll={
+              discoverFilter === "all" && dedupedPopular.length > visiblePopularCount
+                ? () => onDiscoverFilterChange("popular")
+                : undefined
+            }
+            localBooks={localBooks}
+            tasks={tasks}
+            loading={feedLoading}
+            viewLayout={viewLayout}
+            selectedOnlineRef={selectedOnlineRef}
+            onSelectOnline={onSelectOnline}
+            onQuickDownload={onQuickDownload}
+            onOpenBook={onOpenBook}
+          />
+        )}
+      </div>
+    </main>
+  );
+}
+
+function ViewLayoutSwitcher({
+  viewLayout,
+  onChange,
+}: {
+  viewLayout: "grid" | "list";
+  onChange: (layout: "grid" | "list") => void;
+}) {
+  return (
+    <div className="flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1">
+      <button
+        type="button"
+        title="卡片视图"
+        aria-label="卡片视图"
+        onClick={() => onChange("grid")}
+        className={`flex h-7 w-8 items-center justify-center rounded-md transition-colors ${
+          viewLayout === "grid"
+            ? "bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+            : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+        }`}
+      >
+        <LayoutGrid className="h-4 w-4" />
+      </button>
+      <button
+        type="button"
+        title="列表视图"
+        aria-label="列表视图"
+        onClick={() => onChange("list")}
+        className={`flex h-7 w-8 items-center justify-center rounded-md transition-colors ${
+          viewLayout === "list"
+            ? "bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+            : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+        }`}
+      >
+        <List className="h-4 w-4" />
+      </button>
+    </div>
+  );
+}
+
+function BookCollectionSection({
+  title,
+  showHeader = true,
+  books,
+  visibleLimit,
+  infiniteScroll = false,
+  scrollRootRef,
+  onLoadMore,
+  onViewAll,
+  localBooks,
+  tasks,
+  loading,
+  viewLayout,
+  selectedOnlineRef,
+  onSelectOnline,
+  onQuickDownload,
+  onOpenBook,
+}: {
+  title: string;
+  showHeader?: boolean;
+  books: ZLibBook[];
+  visibleLimit?: number;
+  infiniteScroll?: boolean;
+  scrollRootRef?: React.RefObject<HTMLElement | null>;
+  onLoadMore?: () => void;
+  onViewAll?: () => void;
+  localBooks: LocalBook[];
+  tasks: TransferTask[];
+  loading: boolean;
+  viewLayout: "grid" | "list";
+  selectedOnlineRef?: string;
+  onSelectOnline: (b: ZLibBook) => void;
+  onQuickDownload: (b: ZLibBook) => void;
+  onOpenBook: (path: string) => void;
+}) {
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const shownBooks =
+    visibleLimit && visibleLimit > 0 ? books.slice(0, visibleLimit) : books;
+  const remainingCount = Math.max(0, books.length - shownBooks.length);
+
+  useEffect(() => {
+    if (!infiniteScroll || remainingCount <= 0 || !onLoadMore) return;
+    const el = sentinelRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          onLoadMore();
+        }
+      },
+      {
+        root: scrollRootRef?.current ?? null,
+        rootMargin: "0px 0px 320px 0px",
+      },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [infiniteScroll, remainingCount, onLoadMore, scrollRootRef, shownBooks.length]);
+
+  return (
+    <section className="space-y-3.5">
+      {showHeader && (
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-editorial text-xl font-bold text-[var(--text-primary)]">{title}</h2>
+          {onViewAll && (
+            <button
+              type="button"
+              onClick={onViewAll}
+              className="text-sm font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+            >
+              查看全部 ({books.length})
+            </button>
+          )}
+        </div>
+      )}
+      {loading && books.length === 0 ? (
+        <PageTurnLoader label={`正在整理${title}…`} />
+      ) : books.length === 0 ? (
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+          <SteamingTeaBooksVignette label="书架暂无书籍" />
+        </div>
+      ) : viewLayout === "list" ? (
+        <div className="space-y-2.5">
+          {shownBooks.map((book, idx) => {
+            const ref = bookRef(book);
+            const matched = findMatchingLocalBook(book, localBooks, tasks);
+            const prog = findRunningOnlineProgress(book, tasks);
+            return (
+              <BookRow
+                key={ref || `${title}-${idx}`}
+                title={book.name}
+                subtitle={[book.authors?.join("、") || "未知作者", book.publisher, book.year]
+                  .filter(Boolean)
+                  .join(" · ")}
+                metaTags={[book.extension?.toUpperCase() || "", book.size || ""].filter(Boolean)}
+                coverSrc={coverProxyUrl(book.cover, "zlib")}
+                authors={book.authors}
+                active={selectedOnlineRef === ref}
+                inLibrary={Boolean(matched)}
+                onSelect={() => onSelectOnline(book)}
+                action={
+                  <OnlineRowActionButton
+                    matched={matched}
+                    progress={prog}
+                    onOpenBook={onOpenBook}
+                    onQuickDownload={() => onQuickDownload(book)}
+                  />
+                }
+              />
+            );
+          })}
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-x-4 gap-y-5 @md:grid-cols-3 @xl:grid-cols-4 @4xl:grid-cols-5">
+          {shownBooks.map((book, idx) => {
+            const ref = bookRef(book);
+            const matched = findMatchingLocalBook(book, localBooks, tasks);
+            const prog = findRunningOnlineProgress(book, tasks);
+            return (
+              <BookCard
+                key={ref || `${title}-${idx}`}
+                title={book.name}
+                subtitle={cleanAuthorName(book.authors?.[0]) || "未知作者"}
+                badge={book.extension?.toUpperCase()}
+                coverSrc={coverProxyUrl(book.cover, "zlib")}
+                authors={book.authors}
+                active={selectedOnlineRef === ref}
+                inLibrary={Boolean(matched)}
+                taskProgress={prog}
+                staggerIndex={idx}
+                onSelect={() => onSelectOnline(book)}
+                onPrimaryAction={() =>
+                  matched ? onOpenBook(matched.path) : onQuickDownload(book)
+                }
+                primaryLabel={matched ? "打开阅读" : "下载"}
+                primaryKind={matched ? "open" : "download"}
+              />
+            );
+          })}
+        </div>
+      )}
+
+      {infiniteScroll ? (
+        remainingCount > 0 ? (
+          <div
+            ref={sentinelRef}
+            onClick={onLoadMore}
+            className="flex cursor-pointer items-center justify-center gap-2 py-4 text-sm text-[var(--text-muted)]"
+          >
+            <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
+            <span>
+              正在加载更多 ({shownBooks.length}/{books.length})
+            </span>
+          </div>
+        ) : books.length > TAB_INITIAL_COUNT ? (
+          <div className="py-3 text-center text-sm text-[var(--text-muted)]">
+            已显示全部 {books.length} 本
+          </div>
+        ) : null
+      ) : (
+        remainingCount > 0 &&
+        onLoadMore && (
+          <div className="flex justify-center pt-1">
+            <button
+              type="button"
+              onClick={onLoadMore}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
+            >
+              <ChevronDown className="h-4 w-4 text-[var(--text-muted)]" />
+              <span>继续加载</span>
+              <span className="font-normal text-[var(--text-muted)]">
+                ({shownBooks.length}/{books.length})
+              </span>
+            </button>
+          </div>
+        )
+      )}
+    </section>
+  );
+}
+
+function OnlineRowActionButton({
+  matched,
+  progress,
+  onOpenBook,
+  onQuickDownload,
+}: {
+  matched?: LocalBook;
+  progress?: InlineTaskProgress;
+  onOpenBook: (path: string) => void;
+  onQuickDownload: () => void;
+}) {
+  if (progress?.status === "running" || progress?.status === "queued") {
+    return (
+      <div className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent-soft)] px-3.5 text-sm font-semibold text-[var(--accent)]">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        <span>{Math.round(progress.percent)}%</span>
+      </div>
+    );
+  }
+  if (matched) {
+    return (
+      <button
+        type="button"
+        onClick={() => onOpenBook(matched.path)}
+        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3.5 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+      >
+        <ExternalLink className="h-4 w-4 text-[var(--accent)]" />
+        打开阅读
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={onQuickDownload}
+      className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--cta-bg)] px-3.5 text-sm font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)]"
+    >
+      <AnimDownloadBookIcon className="h-4 w-4" />
+      下载
+    </button>
+  );
+}
