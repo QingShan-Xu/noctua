@@ -5,8 +5,8 @@
 <h1>Noctua</h1>
 
 <p>
-  <strong>背靠 Z-Library 的跨平台电子书资源聚合与多端传书桌面端</strong><br />
-  找书聚合、自动切换可用地址、封面信息匹配、一键传微信读书 / Kindle（非阅读器）
+  <strong>一站式 找书，下书，传书</strong><br />
+  依赖 Z-Library 、多渠道自动切换可用地址、全网封面信息挑选、一键传微信读书 / Kindle
 </p>
 
 <p>

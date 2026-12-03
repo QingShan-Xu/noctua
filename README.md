@@ -5,8 +5,8 @@
 <h1>Noctua</h1>
 
 <p>
-  <strong>Cross-platform Z-Library resource aggregator &amp; WeRead / Kindle transfer client</strong><br />
-  Find books, auto-switch working domains, match covers &amp; metadata, and send to your reading devices (not an e-book reader).
+  <strong>One-Stop Find, Download &amp; Send for E-Books</strong><br />
+  Powered by Z-Library · Multi-channel auto-switching addresses · Cover &amp; metadata picking · One-click to WeRead / Kindle
 </p>
 
 <p>

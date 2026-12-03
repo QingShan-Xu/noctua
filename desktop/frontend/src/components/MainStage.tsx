@@ -320,7 +320,7 @@ export function MainStage({
         </div>
 
         {!showImportSlot && filteredLocal.length === 0 ? (
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+          <div className="py-6">
             <ScanningLoupeBooksVignette label="没有匹配的本地藏书" />
           </div>
         ) : viewLayout === "list" ? (
@@ -456,7 +456,7 @@ export function MainStage({
         {searching ? (
           <PageTurnLoader label="翻找书海…" />
         ) : searchBooks.length === 0 ? (
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+          <div className="py-6">
             <ScanningLoupeBooksVignette label="没有找到匹配书籍" />
           </div>
         ) : (
@@ -679,7 +679,7 @@ export function MainStage({
             )}
 
             {tasks.length === 0 ? (
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+              <div className="py-6">
                 <SteamingTeaBooksVignette label="当前没有正在进行的传输" />
               </div>
             ) : (
@@ -803,7 +803,7 @@ export function MainStage({
             )}
 
             {historyItems.length === 0 ? (
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+              <div className="py-6">
                 <SteamingTeaBooksVignette label="暂无下载历史" />
               </div>
             ) : (
@@ -1092,7 +1092,7 @@ function BookCollectionSection({
       {loading && books.length === 0 ? (
         <PageTurnLoader label={`正在整理${title}…`} />
       ) : books.length === 0 ? (
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <div className="py-6">
           <SteamingTeaBooksVignette label="书架暂无书籍" />
         </div>
       ) : viewLayout === "list" ? (

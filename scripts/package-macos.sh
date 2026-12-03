@@ -21,6 +21,7 @@ fi
 mkdir -p "$BIN_DIR"
 
 echo "==> Building Go Wails binary (ARCH=${ARCH}, VERSION=${VERSION})..."
+rm -f "$BIN_PATH"
 LDFLAGS="-s -w -X main.appVersion=v${VERSION}"
 case "$ARCH" in
   universal)
