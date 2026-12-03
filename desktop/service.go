@@ -41,11 +41,18 @@ type DesktopService struct {
 	qrCancel       context.CancelFunc
 	sseMu          sync.Mutex
 	sseSubscribers map[chan sseEvent]struct{}
-	healthMu       sync.RWMutex
-	mirrorHealth   MirrorHealthStatus
-	healthStop     context.CancelFunc
-	healthTrigger  chan struct{}
-	healthInterval time.Duration
+	healthMu                  sync.RWMutex
+	mirrorHealth              MirrorHealthStatus
+	healthStop                context.CancelFunc
+	healthTrigger             chan struct{}
+	healthInterval            time.Duration
+	updateMu                  sync.RWMutex
+	updateStatus              UpdateStatus
+	updateCancel              context.CancelFunc
+	updateStop                context.CancelFunc
+	updateAPIURL              string
+	updateVersionOverride     string
+	updateDownloadDirOverride string
 }
 
 type sseEvent struct {
@@ -79,11 +86,17 @@ func NewDesktopService() (*DesktopService, error) {
 		Domain: s.activeDomain(),
 		Status: "checking",
 	}, false)
+	s.setUpdateStatus(UpdateStatus{
+		CurrentVersion: currentAppVersion(),
+		State:          "idle",
+		ReleaseURL:     defaultReleasesPageURL,
+	}, false)
 	s.startHealthMonitor()
+	s.startBackgroundUpdateCheck()
 	return s, nil
 }
 
-// Close stops background goroutines (such as periodic mirror health monitoring).
+// Close stops background goroutines (such as periodic mirror health monitoring and update checks).
 func (s *DesktopService) Close() {
 	s.healthMu.Lock()
 	stop := s.healthStop
@@ -92,6 +105,40 @@ func (s *DesktopService) Close() {
 	if stop != nil {
 		stop()
 	}
+
+	s.updateMu.Lock()
+	uStop := s.updateStop
+	s.updateStop = nil
+	uCancel := s.updateCancel
+	s.updateCancel = nil
+	s.updateMu.Unlock()
+	if uStop != nil {
+		uStop()
+	}
+	if uCancel != nil {
+		uCancel()
+	}
+}
+
+func (s *DesktopService) startBackgroundUpdateCheck() {
+	ctx, cancel := context.WithCancel(context.Background())
+	s.updateMu.Lock()
+	if s.updateStop != nil {
+		s.updateStop()
+	}
+	s.updateStop = cancel
+	s.updateMu.Unlock()
+
+	go func() {
+		timer := time.NewTimer(2500 * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			_, _ = s.CheckForUpdate(ctx)
+		}
+	}()
 }
 
 func (s *DesktopService) activeDomain() string {
@@ -373,6 +420,7 @@ func (s *DesktopService) GetBootstrapState(ctx context.Context) (BootstrapState,
 	}
 
 	return BootstrapState{
+		AppVersion: s.resolveCurrentVersion(),
 		Auth: AuthState{
 			LoggedIn: loggedIn,
 			Domain:   domain,
@@ -389,6 +437,7 @@ func (s *DesktopService) GetBootstrapState(ctx context.Context) (BootstrapState,
 		UserMirrors:  zlib.UserMirrors(),
 		Tasks:        s.snapshotTasks(),
 		MirrorHealth: s.getMirrorHealth(),
+		UpdateStatus: s.getUpdateStatus(),
 	}, nil
 }
 

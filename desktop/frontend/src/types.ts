@@ -104,6 +104,7 @@ export interface DesktopSettings {
   theme?: string;
   color_scheme?: "paper" | "graphite";
   mirror_mode?: "auto" | "manual";
+  ignored_update_version?: string;
   recent_searches?: string[];
   has_kindle_pwd_hint?: boolean;
 }
@@ -134,7 +135,38 @@ export interface MirrorHealthStatus {
   checked_at: number;
 }
 
+export interface UpdateStatus {
+  current_version: string;
+  latest_version?: string;
+  has_update: boolean;
+  ignored: boolean;
+  state:
+    | "idle"
+    | "checking"
+    | "available"
+    | "up_to_date"
+    | "downloading"
+    | "verifying"
+    | "ready"
+    | "error";
+  release_url?: string;
+  release_notes?: string;
+  published_at?: string;
+  asset_name?: string;
+  asset_url?: string;
+  asset_size?: number;
+  checksum_url?: string;
+  downloaded?: number;
+  total?: number;
+  percent?: number;
+  file_path?: string;
+  sha256_verified?: boolean;
+  checked_at?: number;
+  error?: string;
+}
+
 export interface BootstrapState {
+  app_version: string;
   auth: AuthState;
   weread: WeReadState;
   kindle: KindleState;
@@ -143,6 +175,7 @@ export interface BootstrapState {
   user_mirrors: string[];
   tasks: TransferTask[];
   mirror_health: MirrorHealthStatus;
+  update_status: UpdateStatus;
 }
 
 export interface ProbeApplyResult {

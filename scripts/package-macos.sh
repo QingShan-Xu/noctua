@@ -21,16 +21,17 @@ fi
 mkdir -p "$BIN_DIR"
 
 echo "==> Building Go Wails binary (ARCH=${ARCH}, VERSION=${VERSION})..."
+LDFLAGS="-s -w -X main.appVersion=v${VERSION}"
 case "$ARCH" in
   universal)
-    (cd "$ROOT_DIR" && CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -ldflags="-s -w" -o "$BIN_DIR/noctua-arm64" ./desktop)
-    (cd "$ROOT_DIR" && CGO_ENABLED=1 GOOS=darwin GOARCH=amd64 go build -ldflags="-s -w" -o "$BIN_DIR/noctua-amd64" ./desktop)
+    (cd "$ROOT_DIR" && CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -ldflags="${LDFLAGS}" -o "$BIN_DIR/noctua-arm64" ./desktop)
+    (cd "$ROOT_DIR" && CGO_ENABLED=1 GOOS=darwin GOARCH=amd64 go build -ldflags="${LDFLAGS}" -o "$BIN_DIR/noctua-amd64" ./desktop)
     lipo -create -output "$BIN_PATH" "$BIN_DIR/noctua-arm64" "$BIN_DIR/noctua-amd64"
     rm -f "$BIN_DIR/noctua-arm64" "$BIN_DIR/noctua-amd64"
     lipo -info "$BIN_PATH"
     ;;
   arm64|amd64)
-    (cd "$ROOT_DIR" && CGO_ENABLED=1 GOOS=darwin GOARCH="$ARCH" go build -ldflags="-s -w" -o "$BIN_PATH" ./desktop)
+    (cd "$ROOT_DIR" && CGO_ENABLED=1 GOOS=darwin GOARCH="$ARCH" go build -ldflags="${LDFLAGS}" -o "$BIN_PATH" ./desktop)
     ;;
   *)
     echo "Unsupported ARCH: $ARCH (expected universal, arm64, or amd64)" >&2

@@ -1,21 +1,36 @@
 import { useEffect, useState } from "react";
-import { FolderOpen, Loader2, X } from "lucide-react";
-import { bridge, isWailsEnv } from "../lib/bridge";
-import type { BootstrapState, DesktopSettings } from "../types";
+import {
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  FolderOpen,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+  X,
+} from "lucide-react";
+import { bridge, formatBytes, isWailsEnv } from "../lib/bridge";
+import type { BootstrapState, DesktopSettings, UpdateStatus } from "../types";
 
 interface AppSettingsModalProps {
   open: boolean;
   bootstrap: BootstrapState | null;
+  updateStatus: UpdateStatus | null;
   onClose: () => void;
   onBootstrapChange: (next: BootstrapState) => void;
+  onUpdateStatusChange: (next: UpdateStatus) => void;
   onNotify: (msg: string, isError?: boolean) => void;
 }
+
+const DEFAULT_RELEASES_URL = "https://github.com/QingShan-Xu/noctua/releases/latest";
 
 export function AppSettingsModal({
   open,
   bootstrap,
+  updateStatus,
   onClose,
   onBootstrapChange,
+  onUpdateStatusChange,
   onNotify,
 }: AppSettingsModalProps) {
   const [form, setForm] = useState<DesktopSettings>({
@@ -25,6 +40,8 @@ export function AppSettingsModal({
     color_scheme: "paper",
   });
   const [saving, setSaving] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [startingDownload, setStartingDownload] = useState(false);
 
   useEffect(() => {
     if (bootstrap?.settings) {
@@ -37,6 +54,92 @@ export function AppSettingsModal({
   }, [bootstrap?.settings, open]);
 
   if (!open) return null;
+
+  const st = updateStatus || bootstrap?.update_status || null;
+  const currentVersion = st?.current_version || bootstrap?.app_version || "v0.1.0";
+  const releaseURL = st?.release_url || DEFAULT_RELEASES_URL;
+  const isBusyChecking = checkingUpdate || st?.state === "checking";
+  const isDownloading = st?.state === "downloading" || st?.state === "verifying";
+
+  const openExternal = async (url: string) => {
+    if (!url) return;
+    if (!isWailsEnv()) {
+      window.open(url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    try {
+      await bridge.openExternalURL(url);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : String(err), true);
+    }
+  };
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    try {
+      const next = await bridge.checkForUpdate();
+      onUpdateStatusChange(next);
+      if (next.has_update && next.latest_version) {
+        onNotify(`发现新版本 ${next.latest_version}`);
+      } else if (next.state === "up_to_date") {
+        onNotify(`当前已是最新版本 ${next.current_version}`);
+      }
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : String(err), true);
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleDownloadUpdate = async () => {
+    setStartingDownload(true);
+    try {
+      const next = await bridge.downloadAndPrepareUpdate();
+      onUpdateStatusChange(next);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : String(err), true);
+    } finally {
+      setStartingDownload(false);
+    }
+  };
+
+  const handleCancelDownload = async () => {
+    try {
+      const next = await bridge.cancelUpdateDownload();
+      onUpdateStatusChange(next);
+      onNotify("已取消更新下载");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : String(err), true);
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    try {
+      await bridge.installDownloadedUpdate();
+      onNotify("已打开安装包，请按系统提示完成覆盖安装");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : String(err), true);
+    }
+  };
+
+  const handleRevealUpdate = async () => {
+    try {
+      await bridge.revealUpdateFile();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : String(err), true);
+    }
+  };
+
+  const handleIgnoreVersion = async (ver: string) => {
+    try {
+      const next = await bridge.ignoreUpdateVersion(ver);
+      onBootstrapChange(next);
+      if (next.update_status) onUpdateStatusChange(next.update_status);
+      onNotify(`已忽略版本 ${ver} 提醒`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : String(err), true);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,7 +168,7 @@ export function AppSettingsModal({
         role="dialog"
         aria-modal="true"
         aria-label="书库与外观设置"
-        className="modal-enter w-full max-w-lg rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-7 shadow-2xl"
+        className="modal-enter max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-7 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
@@ -163,9 +266,222 @@ export function AppSettingsModal({
             className="mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--cta-bg)] text-[15px] font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)] disabled:opacity-60"
           >
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-            保存
+            保存设置
           </button>
         </form>
+
+        {/* Version & In-App Update Section */}
+        <div className="mt-6 border-t border-[var(--border-subtle)] pt-5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <h4 className="text-[15px] font-bold text-[var(--text-primary)]">软件版本与更新</h4>
+              <span className="rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 text-sm font-semibold tabular-nums text-[var(--text-secondary)]">
+                {currentVersion}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              disabled={isBusyChecking || isDownloading}
+              onClick={handleCheckUpdate}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isBusyChecking ? "animate-spin" : ""}`} />
+              <span>{isBusyChecking ? "检查中…" : "检查更新"}</span>
+            </button>
+          </div>
+
+          <div className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
+            {isBusyChecking ? (
+              <div className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
+                <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
+                <span>正在检测 GitHub 最新版本…</span>
+              </div>
+            ) : st?.state === "downloading" || st?.state === "verifying" ? (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--accent)]" />
+                    <span className="truncate">
+                      {st.state === "verifying"
+                        ? "正在校验 SHA-256 完整性…"
+                        : `正在下载 ${st.asset_name || st.latest_version}`}
+                    </span>
+                  </div>
+                  <span className="shrink-0 text-sm font-semibold tabular-nums text-[var(--accent)]">
+                    {Math.round(st.percent || 0)}%
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                  <div
+                    className="h-full rounded-full bg-[var(--accent)] transition-all duration-200"
+                    style={{ width: `${Math.max(4, Math.min(100, st.percent || 0))}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2 text-sm text-[var(--text-secondary)]">
+                  <span className="tabular-nums">
+                    {st.total
+                      ? `${formatBytes(st.downloaded || 0)} / ${formatBytes(st.total)}`
+                      : formatBytes(st.downloaded || 0)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCancelDownload}
+                    className="font-semibold text-[var(--text-secondary)] hover:text-rose-500"
+                  >
+                    取消下载
+                  </button>
+                </div>
+              </div>
+            ) : st?.state === "ready" ? (
+              <div className="space-y-3">
+                <div className="flex items-start gap-2.5">
+                  <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+                      {st.latest_version} 安装包已就绪
+                      {st.sha256_verified ? "（SHA-256 校验通过）" : ""}
+                    </div>
+                    {st.asset_name && (
+                      <div className="mt-0.5 truncate text-sm text-[var(--text-secondary)]">
+                        {st.asset_name}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleInstallUpdate}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--cta-bg)] px-3.5 text-sm font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)]"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                    打开安装包
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRevealUpdate}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  >
+                    <FolderOpen className="h-4 w-4" />
+                    定位文件
+                  </button>
+                </div>
+              </div>
+            ) : st?.has_update && st.latest_version ? (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-[var(--accent)]" />
+                    <span className="text-[15px] font-bold text-[var(--text-primary)]">
+                      发现新版本 {st.latest_version}
+                    </span>
+                  </div>
+                  {st.asset_size ? (
+                    <span className="text-sm tabular-nums text-[var(--text-muted)]">
+                      {formatBytes(st.asset_size)}
+                    </span>
+                  ) : null}
+                </div>
+
+                {st.asset_name && (
+                  <div className="truncate text-sm text-[var(--text-secondary)]">
+                    安装包：{st.asset_name}
+                  </div>
+                )}
+
+                {st.release_notes && (
+                  <div className="max-h-28 overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap text-[var(--text-secondary)]">
+                    {st.release_notes}
+                  </div>
+                )}
+
+                {st.state === "error" && st.error && (
+                  <div className="text-sm font-medium text-rose-600 dark:text-rose-400">
+                    {st.error}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {st.asset_url && (
+                    <button
+                      type="button"
+                      disabled={startingDownload}
+                      onClick={handleDownloadUpdate}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--cta-bg)] px-3.5 text-sm font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)] disabled:opacity-60"
+                    >
+                      {startingDownload ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Download className="h-4 w-4" />
+                      )}
+                      下载并校验更新
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => openExternal(releaseURL)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                    发布页
+                  </button>
+                  {!st.ignored && (
+                    <button
+                      type="button"
+                      onClick={() => handleIgnoreVersion(st.latest_version!)}
+                      className="h-9 rounded-lg px-2.5 text-sm font-medium text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                    >
+                      忽略此版本
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : st?.state === "error" ? (
+              <div className="space-y-2.5">
+                <div className="text-sm font-medium text-rose-600 dark:text-rose-400">
+                  {st.error || "检测更新失败"}
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCheckUpdate}
+                    className="h-9 rounded-lg bg-[var(--cta-bg)] px-3.5 text-sm font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)]"
+                  >
+                    重试
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openExternal(releaseURL)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                    前往 Releases
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <span>
+                    {st?.state === "up_to_date"
+                      ? `已是最新版本（${currentVersion}）`
+                      : `当前版本 ${currentVersion}`}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openExternal(releaseURL)}
+                  className="inline-flex items-center gap-1 text-sm font-semibold text-[var(--accent)] hover:underline"
+                >
+                  <span>Releases</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

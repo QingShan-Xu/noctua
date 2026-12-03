@@ -10,6 +10,7 @@ import type {
   MirrorHealthStatus,
   SearchResult,
   TransferTask,
+  UpdateStatus,
   ZLibBook,
 } from "./types";
 import { TopBar } from "./components/TopBar";
@@ -45,6 +46,7 @@ type PendingAction =
 export default function App() {
   const [bootstrap, setBootstrap] = useState<BootstrapState | null>(null);
   const [mirrorHealth, setMirrorHealth] = useState<MirrorHealthStatus | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
   const [probingMirror, setProbingMirror] = useState(false);
 
   const [navMode, setNavMode] = useState<NavMode>("discover");
@@ -99,6 +101,9 @@ export default function App() {
       setBootstrap(state);
       if (state.mirror_health) {
         setMirrorHealth(state.mirror_health);
+      }
+      if (state.update_status) {
+        setUpdateStatus(state.update_status);
       }
       if (state.settings?.color_scheme === "graphite" || state.settings?.color_scheme === "paper") {
         setColorScheme(state.settings.color_scheme);
@@ -216,6 +221,9 @@ export default function App() {
     const unsubMirrorHealth = onEvent<MirrorHealthStatus>("mirror:health", (health) => {
       setMirrorHealth(health);
     });
+    const unsubUpdateStatus = onEvent<UpdateStatus>("update:status", (st) => {
+      setUpdateStatus(st);
+    });
     return () => {
       unsubTask();
       unsubQuota();
@@ -224,6 +232,7 @@ export default function App() {
       unsubDropped();
       unsubDropErr();
       unsubMirrorHealth();
+      unsubUpdateStatus();
     };
   }, [notify, refreshLocalLibrary]);
 
@@ -742,6 +751,8 @@ export default function App() {
         colorScheme={colorScheme}
         onToggleColorScheme={handleToggleColorScheme}
         runningTaskCount={runningTasks.length}
+        hasAvailableUpdate={Boolean(updateStatus?.has_update && !updateStatus.ignored)}
+        availableUpdateVersion={updateStatus?.latest_version}
         onOpenSettings={() => setSettingsModalOpen(true)}
         onOpenAuth={() => setAuthModalOpen(true)}
       />
@@ -952,9 +963,13 @@ export default function App() {
       <AppSettingsModal
         open={settingsModalOpen}
         bootstrap={bootstrap}
+        updateStatus={updateStatus}
         onClose={() => setSettingsModalOpen(false)}
         onBootstrapChange={(next) => {
           setBootstrap(next);
+          if (next.update_status) {
+            setUpdateStatus(next.update_status);
+          }
           if (
             next.settings?.color_scheme === "paper" ||
             next.settings?.color_scheme === "graphite"
@@ -963,6 +978,7 @@ export default function App() {
           }
           refreshLocalLibrary();
         }}
+        onUpdateStatusChange={setUpdateStatus}
         onNotify={notify}
       />
 

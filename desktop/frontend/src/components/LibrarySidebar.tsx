@@ -23,6 +23,8 @@ interface LibrarySidebarProps {
   probingMirror: boolean;
   colorScheme: "paper" | "graphite";
   onToggleColorScheme: () => void;
+  hasAvailableUpdate?: boolean;
+  availableUpdateVersion?: string;
   onOpenSettings: () => void;
   onOpenAuth: () => void;
 }
@@ -38,6 +40,8 @@ export function LibrarySidebar({
   probingMirror,
   colorScheme,
   onToggleColorScheme,
+  hasAvailableUpdate,
+  availableUpdateVersion,
   onOpenSettings,
   onOpenAuth,
 }: LibrarySidebarProps) {
@@ -167,13 +171,23 @@ export function LibrarySidebar({
 
           <button
             type="button"
-            title="设置"
-            aria-label="设置"
+            title={
+              hasAvailableUpdate && availableUpdateVersion
+                ? `设置（发现新版本 ${availableUpdateVersion}）`
+                : "设置"
+            }
+            aria-label={hasAvailableUpdate ? "设置，发现新版本" : "设置"}
             onClick={onOpenSettings}
-            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-sm font-medium whitespace-nowrap text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+            className="relative inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-sm font-medium whitespace-nowrap text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
           >
             <AnimSettingsGearIcon className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
             <span>设置</span>
+            {hasAvailableUpdate && (
+              <span
+                className="h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]"
+                aria-hidden="true"
+              />
+            )}
           </button>
         </div>
       </div>

@@ -4,7 +4,10 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -295,5 +298,163 @@ func TestBackgroundMirrorHealthMonitorDetectsHealthyAndOutage(t *testing.T) {
 	unhealthy := waitForOnline(false)
 	if unhealthy.Status != "unhealthy" || unhealthy.Online {
 		t.Fatalf("expected unhealthy status after outage, got: %+v", unhealthy)
+	}
+}
+
+func TestUpdateCheckSelectsPlatformAssetAndDetectsNewerVersion(t *testing.T) {
+	assets := []ghReleaseAsset{
+		{Name: "Noctua_0.2.0_macos_universal.dmg", Size: 12_000_000, BrowserDownloadURL: "https://example.test/mac.dmg"},
+		{Name: "Noctua_0.2.0_macos_universal.app.zip", Size: 10_000_000, BrowserDownloadURL: "https://example.test/mac.zip"},
+		{Name: "Noctua_0.2.0_windows_amd64.zip", Size: 6_000_000, BrowserDownloadURL: "https://example.test/win.zip"},
+		{Name: "Noctua_0.2.0_linux_amd64.tar.gz", Size: 5_800_000, BrowserDownloadURL: "https://example.test/linux.tar.gz"},
+		{Name: "SHA256SUMS.txt", Size: 380, BrowserDownloadURL: "https://example.test/SHA256SUMS.txt"},
+	}
+
+	macAsset, sumURL := selectPlatformAsset(assets, "darwin", "arm64")
+	if macAsset == nil || macAsset.Name != "Noctua_0.2.0_macos_universal.dmg" || sumURL != "https://example.test/SHA256SUMS.txt" {
+		t.Fatalf("darwin selection failed: asset=%+v sumURL=%q", macAsset, sumURL)
+	}
+	winAsset, _ := selectPlatformAsset(assets, "windows", "amd64")
+	if winAsset == nil || winAsset.Name != "Noctua_0.2.0_windows_amd64.zip" {
+		t.Fatalf("windows selection failed: asset=%+v", winAsset)
+	}
+	linuxAsset, _ := selectPlatformAsset(assets, "linux", "amd64")
+	if linuxAsset == nil || linuxAsset.Name != "Noctua_0.2.0_linux_amd64.tar.gz" {
+		t.Fatalf("linux selection failed: asset=%+v", linuxAsset)
+	}
+
+	if !isNewerVersion("v0.1.0", "v0.2.0") {
+		t.Fatalf("expected v0.2.0 to be newer than v0.1.0")
+	}
+	if isNewerVersion("v0.2.0", "v0.2.0") {
+		t.Fatalf("expected identical versions not to be newer")
+	}
+	if isNewerVersion("v0.2.0", "v0.1.9") {
+		t.Fatalf("expected older version not to be newer")
+	}
+}
+
+func TestUpdateDownloadVerifiesSHA256AndRejectsCorruptedFile(t *testing.T) {
+	payload := []byte("mock-noctua-universal-dmg-payload-v0.2.0")
+	goodSum := sha256.Sum256(payload)
+	goodHex := hex.EncodeToString(goodSum[:])
+
+	var corruptChecksum atomic.Bool
+	var srvURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/latest":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(ghReleasePayload{
+				TagName: "v0.2.0",
+				HTMLURL: srvURL + "/releases/v0.2.0",
+				Body:    "Release v0.2.0 notes",
+				Assets: []ghReleaseAsset{
+					{
+						Name:               "Noctua_0.2.0_macos_universal.dmg",
+						Size:               int64(len(payload)),
+						BrowserDownloadURL: srvURL + "/Noctua_0.2.0_macos_universal.dmg",
+					},
+					{
+						Name:               "SHA256SUMS.txt",
+						Size:               128,
+						BrowserDownloadURL: srvURL + "/SHA256SUMS.txt",
+					},
+				},
+			})
+		case "/Noctua_0.2.0_macos_universal.dmg":
+			w.Header().Set("Content-Type", "application/octet-stream")
+			_, _ = w.Write(payload)
+		case "/SHA256SUMS.txt":
+			sum := goodHex
+			if corruptChecksum.Load() {
+				sum = strings.Repeat("0", 64)
+			}
+			_, _ = fmt.Fprintf(w, "%s  Noctua_0.2.0_macos_universal.dmg\n", sum)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	srvURL = srv.URL
+
+	dlDir := t.TempDir()
+	svc := &DesktopService{
+		settings:                  defaultDesktopSettings(),
+		allowedCovers:             make(map[string]struct{}),
+		taskMap:                   make(map[string]*TransferTask),
+		taskCancels:               make(map[string]context.CancelFunc),
+		sseSubscribers:            make(map[chan sseEvent]struct{}),
+		updateAPIURL:              srv.URL + "/latest",
+		updateVersionOverride:     "v0.1.0",
+		updateDownloadDirOverride: dlDir,
+	}
+	sub := svc.subscribeSSE()
+	defer svc.unsubscribeSSE(sub)
+
+	waitForState := func(targetStates ...string) UpdateStatus {
+		t.Helper()
+		want := make(map[string]bool, len(targetStates))
+		for _, s := range targetStates {
+			want[s] = true
+		}
+		deadline := time.After(5 * time.Second)
+		for {
+			cur := svc.getUpdateStatus()
+			if want[cur.State] {
+				return cur
+			}
+			select {
+			case ev := <-sub:
+				if ev.Name != "update:status" {
+					continue
+				}
+				if st, ok := ev.Data.(UpdateStatus); ok && want[st.State] {
+					return st
+				}
+			case <-deadline:
+				t.Fatalf("timed out waiting for update states %v (latest=%+v)", targetStates, svc.getUpdateStatus())
+			}
+		}
+	}
+
+	// 1. Check finds v0.2.0 update and selects macOS universal DMG
+	checked, err := svc.checkForUpdate(context.Background(), "darwin", "arm64")
+	if err != nil {
+		t.Fatalf("checkForUpdate: %v", err)
+	}
+	if !checked.HasUpdate || checked.LatestVersion != "v0.2.0" || checked.AssetName != "Noctua_0.2.0_macos_universal.dmg" {
+		t.Fatalf("unexpected checked status: %+v", checked)
+	}
+
+	// 2. Download & verify with matching SHA-256 succeeds
+	if _, err := svc.DownloadAndPrepareUpdate(context.Background()); err != nil {
+		t.Fatalf("DownloadAndPrepareUpdate (valid): %v", err)
+	}
+	ready := waitForState("ready", "error")
+	if ready.State != "ready" || !ready.SHA256Verified || ready.FilePath == "" {
+		t.Fatalf("expected verified ready state, got: %+v", ready)
+	}
+	saved, err := os.ReadFile(ready.FilePath)
+	if err != nil || !bytes.Equal(saved, payload) {
+		t.Fatalf("downloaded file mismatch: err=%v len=%d", err, len(saved))
+	}
+
+	// 3. Corrupt checksum must fail verification and remove .part cleanly
+	_ = os.Remove(ready.FilePath)
+	corruptChecksum.Store(true)
+	svc.setUpdateStatus(checked, false)
+	if _, err := svc.DownloadAndPrepareUpdate(context.Background()); err != nil {
+		t.Fatalf("DownloadAndPrepareUpdate (corrupt): %v", err)
+	}
+	failed := waitForState("error", "ready")
+	if failed.State != "error" || !strings.Contains(failed.Error, "SHA-256 校验失败") {
+		t.Fatalf("expected SHA-256 mismatch error, got: %+v", failed)
+	}
+	if _, err := os.Stat(filepath.Join(dlDir, "Noctua_0.2.0_macos_universal.dmg")); !os.IsNotExist(err) {
+		t.Fatalf("corrupted installer must not remain at final path")
+	}
+	if _, err := os.Stat(filepath.Join(dlDir, "Noctua_0.2.0_macos_universal.dmg.part")); !os.IsNotExist(err) {
+		t.Fatalf("corrupted .part file must be removed")
 	}
 }

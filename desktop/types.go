@@ -36,8 +36,32 @@ type MirrorHealthStatus struct {
 	CheckedAt int64  `json:"checked_at"`
 }
 
+// UpdateStatus describes the latest GitHub Release check and in-app installer download state.
+type UpdateStatus struct {
+	CurrentVersion string  `json:"current_version"`
+	LatestVersion  string  `json:"latest_version,omitempty"`
+	HasUpdate      bool    `json:"has_update"`
+	Ignored        bool    `json:"ignored"`
+	State          string  `json:"state"` // idle, checking, available, up_to_date, downloading, verifying, ready, error
+	ReleaseURL     string  `json:"release_url,omitempty"`
+	ReleaseNotes   string  `json:"release_notes,omitempty"`
+	PublishedAt    string  `json:"published_at,omitempty"`
+	AssetName      string  `json:"asset_name,omitempty"`
+	AssetURL       string  `json:"asset_url,omitempty"`
+	AssetSize      int64   `json:"asset_size,omitempty"`
+	ChecksumURL    string  `json:"checksum_url,omitempty"`
+	Downloaded     int64   `json:"downloaded,omitempty"`
+	Total          int64   `json:"total,omitempty"`
+	Percent        float64 `json:"percent,omitempty"`
+	FilePath       string  `json:"file_path,omitempty"`
+	SHA256Verified bool    `json:"sha256_verified,omitempty"`
+	CheckedAt      int64   `json:"checked_at,omitempty"`
+	Error          string  `json:"error,omitempty"`
+}
+
 // BootstrapState is fetched on startup to hydrate the desktop UI.
 type BootstrapState struct {
+	AppVersion   string             `json:"app_version"`
 	Auth         AuthState          `json:"auth"`
 	WeRead       WeReadState        `json:"weread"`
 	Kindle       KindleState        `json:"kindle"`
@@ -46,6 +70,7 @@ type BootstrapState struct {
 	UserMirrors  []string           `json:"user_mirrors"`
 	Tasks        []TransferTask     `json:"tasks"`
 	MirrorHealth MirrorHealthStatus `json:"mirror_health"`
+	UpdateStatus UpdateStatus       `json:"update_status"`
 }
 
 // ProbeApplyResult returns sorted mirror check results and the updated bootstrap state.

@@ -80,13 +80,13 @@ jobs:
 
           # Windows amd64 (pure-Go Wails v3 WebView2)
           mkdir -p build/win-stage
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w -H windowsgui" -o build/win-stage/Noctua.exe ./desktop
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w -H windowsgui -X main.appVersion=v${VERSION}" -o build/win-stage/Noctua.exe ./desktop
           cp README.md LICENSE build/win-stage/
           (cd build/win-stage && zip -r "../release/Noctua_${VERSION}_windows_amd64.zip" .)
 
           # Linux amd64 (Wails v3 purego GTK3/WebKit2GTK 4.1)
           mkdir -p build/linux-stage
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags purego -ldflags="-s -w" -o build/linux-stage/noctua ./desktop
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags purego -ldflags="-s -w -X main.appVersion=v${VERSION}" -o build/linux-stage/noctua ./desktop
           chmod +x build/linux-stage/noctua
           cp README.md LICENSE build/linux-stage/
           tar -czf "build/release/Noctua_${VERSION}_linux_amd64.tar.gz" -C build/linux-stage .

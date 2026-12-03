@@ -12,6 +12,7 @@ import type {
   SearchRequest,
   SearchResult,
   TransferTask,
+  UpdateStatus,
   UserProfile,
   WeReadQRStart,
   ZLibBook,
@@ -134,6 +135,15 @@ export const bridge = {
   revealInFinder: (path: string) => rpc<void>("RevealInFinder", path),
   openBookFile: (path: string) => rpc<void>("OpenBookFile", path),
   deleteLocalBook: (path: string) => rpc<void>("DeleteLocalBook", path),
+
+  checkForUpdate: () => rpc<UpdateStatus>("CheckForUpdate"),
+  downloadAndPrepareUpdate: () => rpc<UpdateStatus>("DownloadAndPrepareUpdate"),
+  cancelUpdateDownload: () => rpc<UpdateStatus>("CancelUpdateDownload"),
+  installDownloadedUpdate: () => rpc<void>("InstallDownloadedUpdate"),
+  revealUpdateFile: () => rpc<void>("RevealUpdateFile"),
+  ignoreUpdateVersion: (version: string) =>
+    rpc<BootstrapState>("IgnoreUpdateVersion", version),
+  openExternalURL: (url: string) => rpc<void>("OpenExternalURL", url),
 };
 
 export function formatBytes(bytes: number): string {
