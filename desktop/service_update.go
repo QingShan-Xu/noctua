@@ -26,7 +26,7 @@ import (
 )
 
 // appVersion is injected at build time via -ldflags "-X main.appVersion=vX.Y.Z".
-var appVersion = "v0.1.5"
+var appVersion = "v0.1.6"
 
 const (
 	defaultUpdateAPIURL    = "https://api.github.com/repos/QingShan-Xu/noctua/releases/latest"
