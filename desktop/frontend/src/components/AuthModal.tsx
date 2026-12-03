@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, Eye, EyeOff, Loader2, LogOut, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { ArrowLeft, ExternalLink, Eye, EyeOff, Loader2, LogOut, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { bridge } from "../lib/bridge";
 import type { BootstrapState } from "../types";
 import { InteractiveLoginOwl, type LoginOwlPose } from "./BookMotion";
@@ -23,6 +23,7 @@ export function AuthModal({ open, bootstrap, onClose, onUpdated }: AuthModalProp
   const [rawCookies, setRawCookies] = useState("");
   const [focusedField, setFocusedField] = useState<"email" | "secret" | null>(null);
   const [busy, setBusy] = useState(false);
+  const [openingReg, setOpeningReg] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
@@ -370,6 +371,34 @@ export function AuthModal({ open, bootstrap, onClose, onUpdated }: AuthModalProp
                 {busy && <Loader2 className="h-4 w-4 animate-spin" />}
                 {mode === "password" ? "登录" : "导入并登录"}
               </button>
+
+              <div className="flex items-center justify-center gap-1.5 pt-1 text-sm text-[var(--text-secondary)]">
+                <span>还没有账号？</span>
+                <button
+                  type="button"
+                  disabled={openingReg}
+                  onClick={async () => {
+                    if (openingReg) return;
+                    setOpeningReg(true);
+                    setError("");
+                    try {
+                      await bridge.openRegistrationPage(domain);
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : String(err));
+                    } finally {
+                      setOpeningReg(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 font-semibold text-[var(--accent)] underline-offset-4 hover:underline disabled:opacity-60"
+                >
+                  {openingReg ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  )}
+                  <span>前往可用官网注册</span>
+                </button>
+              </div>
             </form>
           </>
         )}

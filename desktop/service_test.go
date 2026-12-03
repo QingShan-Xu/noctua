@@ -458,3 +458,21 @@ func TestUpdateDownloadVerifiesSHA256AndRejectsCorruptedFile(t *testing.T) {
 		t.Fatalf("corrupted .part file must be removed")
 	}
 }
+
+func TestIsCleanRegistrationWebPageFiltersInterstitials(t *testing.T) {
+	if !isCleanRegistrationWebPage(http.StatusOK, "<html><head><title>Z-Library</title></head></html>") {
+		t.Fatalf("expected normal 200 HTML page to be accepted")
+	}
+	if !isCleanRegistrationWebPage(http.StatusServiceUnavailable, "<html><title>Checking your browser ...</title></html>") {
+		t.Fatalf("expected Z-Library 503 JS browser gate to be accepted")
+	}
+	if isCleanRegistrationWebPage(http.StatusOK, "<html><title>Suspected Phishing | Cloudflare</title></html>") {
+		t.Fatalf("expected Cloudflare Suspected Phishing interstitial to be rejected")
+	}
+	if isCleanRegistrationWebPage(http.StatusForbidden, "<html><title>Access Denied | DiamWall</title></html>") {
+		t.Fatalf("expected DiamWall block page to be rejected")
+	}
+	if isCleanRegistrationWebPage(http.StatusNotFound, "Not Found") {
+		t.Fatalf("expected 404 page to be rejected")
+	}
+}

@@ -144,6 +144,8 @@ export const bridge = {
   ignoreUpdateVersion: (version: string) =>
     rpc<BootstrapState>("IgnoreUpdateVersion", version),
   openExternalURL: (url: string) => rpc<void>("OpenExternalURL", url),
+  openRegistrationPage: (preferredDomain = "") =>
+    rpc<string>("OpenRegistrationPage", preferredDomain),
 };
 
 export function formatBytes(bytes: number): string {

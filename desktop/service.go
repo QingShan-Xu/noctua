@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -1139,4 +1140,115 @@ func (s *DesktopService) DeleteHistoryItem(ctx context.Context, ref string) erro
 		return zlib.ErrNotLoggedIn
 	}
 	return client.DeleteDownloadHistoryContext(ctx, ref)
+}
+
+func isCleanRegistrationWebPage(statusCode int, body string) bool {
+	if statusCode == http.StatusNotFound || statusCode >= 520 {
+		return false
+	}
+	lower := strings.ToLower(body)
+	if strings.Contains(lower, "suspected phishing") {
+		return false
+	}
+	if strings.Contains(lower, "access denied | diamwall") {
+		return false
+	}
+	return statusCode >= 200 && (statusCode < 400 || statusCode == http.StatusServiceUnavailable)
+}
+
+func checkMirrorWebClean(ctx context.Context, origin, proxyURL string) bool {
+	checkCtx, cancel := context.WithTimeout(ctx, 3500*time.Millisecond)
+	defer cancel()
+
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if strings.TrimSpace(proxyURL) != "" {
+		if pu, err := url.Parse(strings.TrimSpace(proxyURL)); err == nil {
+			transport.Proxy = http.ProxyURL(pu)
+		}
+	}
+	hc := &http.Client{
+		Transport: transport,
+		Timeout:   3500 * time.Millisecond,
+	}
+	req, err := http.NewRequestWithContext(checkCtx, http.MethodGet, strings.TrimRight(origin, "/")+"/", nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+	resp, err := hc.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	buf, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+	return isCleanRegistrationHTML(resp.StatusCode, string(buf))
+}
+
+func isCleanRegistrationHTML(statusCode int, body string) bool {
+	return isCleanRegistrationWebPage(statusCode, body)
+}
+
+// ResolveRegistrationURL picks the fastest verified Z-Library mirror whose web pages are clean
+// (skipping any mirror flagged with a Cloudflare phishing interstitial or DiamWall block)
+// and returns its /registration URL.
+func (s *DesktopService) ResolveRegistrationURL(ctx context.Context, preferredDomain string) (string, error) {
+	s.mu.RLock()
+	proxyURL := strings.TrimSpace(s.settings.ProxyURL)
+	s.mu.RUnlock()
+
+	candidate := strings.TrimSpace(preferredDomain)
+	if candidate == "" {
+		candidate = s.activeDomain()
+	}
+	normalizedPreferred, prefErr := zlib.ParseAllowedDomain(candidate)
+
+	// Fast path: if preferred domain is already verified EAPI-healthy and its web root is clean, use it.
+	if prefErr == nil {
+		eapiCheck := zlib.ProbeDomainWithOptions(ctx, normalizedPreferred, zlib.DomainProbeOptions{
+			ProxyURL: proxyURL,
+			Path:     "/eapi/info/domains",
+		})
+		if eapiCheck.Status == zlib.DomainStatusHealthy && eapiCheck.ZLibEAPI && checkMirrorWebClean(ctx, normalizedPreferred, proxyURL) {
+			return normalizedPreferred + "/registration", nil
+		}
+	}
+
+	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if results, err := s.ProbeMirrors(probeCtx); err == nil {
+		var firstRecommended string
+		for _, item := range results {
+			if !item.Recommended {
+				continue
+			}
+			if firstRecommended == "" {
+				firstRecommended = item.Domain
+			}
+			if checkMirrorWebClean(ctx, item.Domain, proxyURL) {
+				return item.Domain + "/registration", nil
+			}
+		}
+		if firstRecommended != "" {
+			return firstRecommended + "/registration", nil
+		}
+	}
+
+	if prefErr == nil {
+		return normalizedPreferred + "/registration", nil
+	}
+	return "https://z-lib.gd/registration", nil
+}
+
+// OpenRegistrationPage resolves the cleanest reachable official Z-Library registration URL
+// and opens it in the user's default system browser.
+func (s *DesktopService) OpenRegistrationPage(ctx context.Context, preferredDomain string) (string, error) {
+	regURL, err := s.ResolveRegistrationURL(ctx, preferredDomain)
+	if err != nil {
+		return "", err
+	}
+	if err := s.OpenExternalURL(regURL); err != nil {
+		return "", err
+	}
+	return regURL, nil
 }

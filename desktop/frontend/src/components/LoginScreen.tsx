@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Eye, EyeOff, Loader2 } from "lucide-react";
+import { ExternalLink, Eye, EyeOff, Loader2 } from "lucide-react";
 import { bridge } from "../lib/bridge";
 import type { BootstrapState, MirrorHealthStatus } from "../types";
 import { AnimGlobeOrbitIcon, AnimSunMoonIcon } from "./AnimatedBookIcons";
@@ -31,6 +31,7 @@ export function LoginScreen({
   const [rawCookies, setRawCookies] = useState("");
   const [focusedField, setFocusedField] = useState<"email" | "secret" | null>(null);
   const [busy, setBusy] = useState(false);
+  const [openingReg, setOpeningReg] = useState(false);
   const [error, setError] = useState("");
 
   const activeDomain = bootstrap.auth.domain || "https://z-lib.gd";
@@ -70,6 +71,19 @@ export function LoginScreen({
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleOpenRegister = async () => {
+    if (openingReg) return;
+    setOpeningReg(true);
+    setError("");
+    try {
+      await bridge.openRegistrationPage(activeDomain);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setOpeningReg(false);
     }
   };
 
@@ -239,6 +253,23 @@ export function LoginScreen({
           >
             {mode === "password" ? "使用 Cookie 登录" : "返回账号密码登录"}
           </button>
+
+          <div className="mt-5 flex items-center justify-center gap-1.5 text-sm text-[var(--text-secondary)]">
+            <span>还没有账号？</span>
+            <button
+              type="button"
+              disabled={openingReg}
+              onClick={handleOpenRegister}
+              className="inline-flex items-center gap-1 font-semibold text-[var(--accent)] underline-offset-4 hover:underline disabled:opacity-60"
+            >
+              {openingReg ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <ExternalLink className="h-3.5 w-3.5" />
+              )}
+              <span>前往可用官网注册</span>
+            </button>
+          </div>
         </div>
       </main>
     </div>
