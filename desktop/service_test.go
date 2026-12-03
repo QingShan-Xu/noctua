@@ -641,3 +641,92 @@ func TestCrossPlatformSelfUpdateArchiveExtractors(t *testing.T) {
 		}
 	}
 }
+
+func TestQueryCachePersistenceAndNonBlockingBootstrap(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmpHome, ".config"))
+
+	var remoteHits atomic.Int32
+	slowMirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		remoteHits.Add(1)
+		w.WriteHeader(http.StatusGatewayTimeout)
+	}))
+	defer slowMirror.Close()
+
+	cachedProf := &zlib.UserProfile{
+		ID:    "42",
+		Email: "reader@example.com",
+		DownloadLimit: zlib.DownloadLimit{
+			DailyAmount:    2,
+			DailyAllowed:   10,
+			DailyRemaining: 8,
+		},
+		QuotaKnown: true,
+	}
+	settings := defaultDesktopSettings()
+	settings.CachedProfile = cachedProf
+	if err := SaveDesktopSettings(settings); err != nil {
+		t.Fatalf("SaveDesktopSettings: %v", err)
+	}
+
+	svc := &DesktopService{
+		client:         zlib.NewClient(zlib.WithDomain(slowMirror.URL)),
+		settings:       settings,
+		loggedIn:       true,
+		email:          "reader@example.com",
+		cachedProfile:  cachedProf,
+		allowedCovers:  make(map[string]struct{}),
+		taskMap:        make(map[string]*TransferTask),
+		taskCancels:    make(map[string]context.CancelFunc),
+		sseSubscribers: make(map[chan sseEvent]struct{}),
+	}
+
+	// 1. GetBootstrapState must return immediately with persisted profile and zero network calls
+	state, err := svc.GetBootstrapState(context.Background())
+	if err != nil {
+		t.Fatalf("GetBootstrapState: %v", err)
+	}
+	if remoteHits.Load() != 0 {
+		t.Fatalf("expected 0 blocking network hits during GetBootstrapState, got %d", remoteHits.Load())
+	}
+	if state.Auth.Profile == nil || state.Auth.Profile.DailyRemaining != 8 {
+		t.Fatalf("expected cached profile in BootstrapState, got %+v", state.Auth.Profile)
+	}
+
+	// 2. SaveQueryCache & LoadQueryCache roundtrip
+	sampleCache := `{"buster":"noctua-rq-v1","timestamp":1700000000000,"clientState":{"queries":[]}}`
+	if err := svc.SaveQueryCache(context.Background(), sampleCache); err != nil {
+		t.Fatalf("SaveQueryCache: %v", err)
+	}
+	loaded, err := svc.LoadQueryCache(context.Background())
+	if err != nil {
+		t.Fatalf("LoadQueryCache: %v", err)
+	}
+	if loaded != sampleCache {
+		t.Fatalf("LoadQueryCache mismatch: got %q, want %q", loaded, sampleCache)
+	}
+
+	// 3. LogoutZLib clears both CachedProfile and query_cache.json
+	afterLogout, err := svc.LogoutZLib(context.Background())
+	if err != nil {
+		t.Fatalf("LogoutZLib: %v", err)
+	}
+	if afterLogout.Auth.LoggedIn || afterLogout.Auth.Profile != nil {
+		t.Fatalf("expected logged out bootstrap state, got %+v", afterLogout.Auth)
+	}
+	cleared, err := svc.LoadQueryCache(context.Background())
+	if err != nil {
+		t.Fatalf("LoadQueryCache after logout: %v", err)
+	}
+	if cleared != "" {
+		t.Fatalf("expected empty query cache after logout, got %q", cleared)
+	}
+	reloadedSettings, err := LoadDesktopSettings()
+	if err != nil {
+		t.Fatalf("LoadDesktopSettings: %v", err)
+	}
+	if reloadedSettings.CachedProfile != nil {
+		t.Fatalf("expected CachedProfile cleared on disk after logout, got %+v", reloadedSettings.CachedProfile)
+	}
+}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Check,
   ChevronDown,
@@ -8,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 import { bridge, coverProxyUrl } from "../lib/bridge";
+import { queryKeys } from "../lib/queryClient";
 import type { LocalBook, MetaCandidateDTO, MetaLookupResponse } from "../types";
 import { AnimLoupeIcon, AnimQuillIcon } from "./AnimatedBookIcons";
 import { PageTurnLoader, ScanningLoupeBooksVignette } from "./BookMotion";
@@ -17,6 +19,15 @@ interface MetadataScraperModalProps {
   defaultNameLayout: string;
   onClose: () => void;
   onApplied: (updated: LocalBook) => void;
+}
+
+interface ActiveLookupParams {
+  path: string;
+  modTime: number;
+  title: string;
+  author: string;
+  isbn: string;
+  sources: string[];
 }
 
 const SOURCE_OPTIONS = [
@@ -64,10 +75,7 @@ export function MetadataScraperModal({
   const [authorInput, setAuthorInput] = useState("");
   const [isbnInput, setIsbnInput] = useState("");
   const [selectedSources, setSelectedSources] = useState<string[]>([]);
-
-  const [lookup, setLookup] = useState<MetaLookupResponse | null>(null);
-  const [searching, setSearching] = useState(false);
-  const [searchErr, setSearchErr] = useState("");
+  const [activeLookup, setActiveLookup] = useState<ActiveLookupParams | null>(null);
 
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
   const [checkedFields, setCheckedFields] = useState<Record<string, boolean>>({});
@@ -83,7 +91,8 @@ export function MetadataScraperModal({
     const vals: Record<string, string> = {};
     for (const d of cand.diff || []) {
       if (d.field === "cover") continue;
-      checks[d.field] = d.default_selected || d.fill || d.field === "title" || d.field === "authors";
+      checks[d.field] =
+        d.default_selected || d.fill || d.field === "title" || d.field === "authors";
       vals[d.field] = d.new;
     }
     setCheckedFields(checks);
@@ -91,58 +100,111 @@ export function MetadataScraperModal({
     setIncludeCover(Boolean(cand.cover_url));
   };
 
-  const runLookup = async (
-    targetBook: LocalBook,
-    customTitle: string,
-    customAuthor: string,
-    customISBN: string,
-    srcs: string[],
-  ) => {
-    setSearching(true);
-    setSearchErr("");
-    try {
-      const res = await bridge.lookupBookMetadata(
-        targetBook.path,
-        customTitle,
-        customAuthor,
-        customISBN,
-        srcs,
-      );
-      setLookup(res);
-      if (res.used_sources && srcs.length === 0) {
-        setSelectedSources(res.used_sources);
-      }
-      if (!customTitle && res.query?.title) setTitleInput(res.query.title);
-      if (!customAuthor && res.query?.authors?.length) {
-        setAuthorInput(res.query.authors.join(" & "));
-      }
-      if (!customISBN && res.query?.isbns?.length) setIsbnInput(res.query.isbns[0]);
-      setSelectedIdx(0);
-      if (res.candidates?.length > 0) {
-        initCandidateDiff(res.candidates[0]);
-      }
-    } catch (err) {
-      setSearchErr(err instanceof Error ? err.message : String(err));
-      setLookup(null);
-    } finally {
-      setSearching(false);
-    }
-  };
-
   useEffect(() => {
-    if (!book) return;
+    if (!book) {
+      setActiveLookup(null);
+      return;
+    }
     setTitleInput(book.title || "");
     setAuthorInput(book.authors?.join(" & ") || "");
     setIsbnInput(book.isbn || "");
     setSelectedSources([]);
     setShowAdvanced(false);
     setApplyErr("");
-    runLookup(book, "", "", "", []);
-  }, [book?.path]);
+    setActiveLookup({
+      path: book.path,
+      modTime: book.mod_time,
+      title: "",
+      author: "",
+      isbn: "",
+      sources: [],
+    });
+  }, [book?.path, book?.mod_time]);
+
+  const sourcesKey = activeLookup
+    ? [...activeLookup.sources].sort().join(",")
+    : "";
+
+  const lookupQuery = useQuery<MetaLookupResponse>({
+    queryKey: queryKeys.metaLookup({
+      path: activeLookup?.path || "",
+      modTime: activeLookup?.modTime || 0,
+      title: activeLookup?.title || "",
+      author: activeLookup?.author || "",
+      isbn: activeLookup?.isbn || "",
+      sourcesKey,
+    }),
+    queryFn: () =>
+      bridge.lookupBookMetadata(
+        activeLookup!.path,
+        activeLookup!.title,
+        activeLookup!.author,
+        activeLookup!.isbn,
+        activeLookup!.sources,
+      ),
+    enabled: Boolean(book && activeLookup?.path),
+    staleTime: 15 * 60 * 1000, // 15 minutes
+  });
+
+  const lookup = lookupQuery.data ?? null;
+  const searching = lookupQuery.isFetching && !lookup;
+  const refreshingLookup = lookupQuery.isFetching;
+  const searchErr = lookupQuery.error
+    ? lookupQuery.error instanceof Error
+      ? lookupQuery.error.message
+      : String(lookupQuery.error)
+    : "";
+
+  useEffect(() => {
+    if (!lookup || !activeLookup) return;
+    if (lookup.used_sources && activeLookup.sources.length === 0) {
+      setSelectedSources(lookup.used_sources);
+    }
+    if (!activeLookup.title && lookup.query?.title) {
+      setTitleInput(lookup.query.title);
+    }
+    if (!activeLookup.author && lookup.query?.authors?.length) {
+      setAuthorInput(lookup.query.authors.join(" & "));
+    }
+    if (!activeLookup.isbn && lookup.query?.isbns?.length) {
+      setIsbnInput(lookup.query.isbns[0]);
+    }
+    setSelectedIdx(0);
+    if (lookup.candidates?.length > 0) {
+      initCandidateDiff(lookup.candidates[0]);
+    }
+  }, [lookup, activeLookup]);
 
   if (!book) return null;
 
   const activeCand = lookup?.candidates?.[selectedIdx] || null;
+
+  const handleSubmitLookup = (e: React.FormEvent) => {
+    e.preventDefault();
+    const nextParams: ActiveLookupParams = {
+      path: book.path,
+      modTime: book.mod_time,
+      title: titleInput.trim(),
+      author: authorInput.trim(),
+      isbn: isbnInput.trim(),
+      sources: selectedSources,
+    };
+    const nextSourcesKey = [...nextParams.sources].sort().join(",");
+    const isSame =
+      activeLookup &&
+      activeLookup.path === nextParams.path &&
+      activeLookup.modTime === nextParams.modTime &&
+      activeLookup.title === nextParams.title &&
+      activeLookup.author === nextParams.author &&
+      activeLookup.isbn === nextParams.isbn &&
+      sourcesKey === nextSourcesKey;
+
+    if (isSame) {
+      void lookupQuery.refetch();
+    } else {
+      setActiveLookup(nextParams);
+    }
+  };
 
   const handleApply = async () => {
     setApplying(true);
@@ -199,10 +261,7 @@ export function MetadataScraperModal({
         </div>
 
         <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            runLookup(book, titleInput, authorInput, isbnInput, selectedSources);
-          }}
+          onSubmit={handleSubmitLookup}
           className="space-y-3 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-6 py-4"
         >
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
@@ -222,10 +281,10 @@ export function MetadataScraperModal({
             />
             <button
               type="submit"
-              disabled={searching}
+              disabled={refreshingLookup}
               className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[var(--cta-bg)] px-4 text-sm font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)] disabled:opacity-60 sm:col-span-3"
             >
-              {searching ? (
+              {refreshingLookup ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <AnimLoupeIcon className="h-4 w-4" />
@@ -246,7 +305,7 @@ export function MetadataScraperModal({
                       prev.includes(s.id) ? prev.filter((x) => x !== s.id) : [...prev, s.id],
                     )
                   }
-                  className={`rounded-lg px-3 py-1 text-sm font-semibold transition-colors ${
+                  className={`rounded-lg px-3.5 py-1 text-sm font-semibold transition-colors ${
                     active
                       ? "bg-[var(--cta-bg)] text-[var(--cta-fg)]"
                       : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -337,7 +396,11 @@ export function MetadataScraperModal({
                 onClick={() => setShowAdvanced((v) => !v)}
                 className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
-                {showAdvanced ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                {showAdvanced ? (
+                  <ChevronUp className="h-4 w-4" />
+                ) : (
+                  <ChevronDown className="h-4 w-4" />
+                )}
                 调整写入字段 ({Object.values(checkedFields).filter(Boolean).length})
               </button>
 

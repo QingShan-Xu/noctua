@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, Check, Loader2, Plus, Trash2, X } from "lucide-react";
 import { bridge, onEvent } from "../lib/bridge";
+import {
+  type CachedMirrorProbeState,
+  queryKeys,
+} from "../lib/queryClient";
 import type { BootstrapState, MirrorCheckResult, MirrorHealthStatus } from "../types";
 
 interface MirrorModalProps {
@@ -13,6 +18,12 @@ interface MirrorModalProps {
   onNotify: (msg: string, isError?: boolean) => void;
 }
 
+const EMPTY_PROBE_STATE: CachedMirrorProbeState = {
+  results: [],
+  probeMap: {},
+  updatedAt: 0,
+};
+
 export function MirrorModal({
   open,
   bootstrap,
@@ -22,13 +33,25 @@ export function MirrorModal({
   onMirrorHealthChange,
   onNotify,
 }: MirrorModalProps) {
+  const queryClient = useQueryClient();
   const [probing, setProbing] = useState(false);
-  const [probeMap, setProbeMap] = useState<Record<string, MirrorCheckResult>>({});
-  const [sortedResults, setSortedResults] = useState<MirrorCheckResult[]>([]);
   const [mirrorMode, setMirrorMode] = useState<"auto" | "manual">("auto");
   const [newMirror, setNewMirror] = useState("");
   const [proxyInput, setProxyInput] = useState("");
   const [savingProxy, setSavingProxy] = useState(false);
+
+  const probeCacheQuery = useQuery({
+    queryKey: queryKeys.mirrorProbe,
+    queryFn: () =>
+      queryClient.getQueryData<CachedMirrorProbeState>(queryKeys.mirrorProbe) ??
+      EMPTY_PROBE_STATE,
+    staleTime: 10 * 60 * 1000,
+    enabled: false,
+  });
+
+  const cachedProbe = probeCacheQuery.data ?? EMPTY_PROBE_STATE;
+  const probeMap = cachedProbe.probeMap;
+  const sortedResults = cachedProbe.results;
 
   useEffect(() => {
     setProxyInput(bootstrap?.settings.proxy_url || "");
@@ -37,10 +60,20 @@ export function MirrorModal({
 
   useEffect(() => {
     const unsub = onEvent<MirrorCheckResult>("mirror:probe", (item) => {
-      setProbeMap((prev) => ({ ...prev, [item.domain]: item }));
+      queryClient.setQueryData<CachedMirrorProbeState>(
+        queryKeys.mirrorProbe,
+        (prev) => {
+          const base = prev ?? EMPTY_PROBE_STATE;
+          return {
+            ...base,
+            probeMap: { ...base.probeMap, [item.domain]: item },
+            updatedAt: Date.now(),
+          };
+        },
+      );
     });
     return unsub;
-  }, []);
+  }, [queryClient]);
 
   if (!open) return null;
 
@@ -81,11 +114,23 @@ export function MirrorModal({
 
   const handleProbeAndApply = async () => {
     setProbing(true);
-    setProbeMap({});
-    setSortedResults([]);
+    queryClient.setQueryData<CachedMirrorProbeState>(queryKeys.mirrorProbe, {
+      results: [],
+      probeMap: {},
+      updatedAt: Date.now(),
+    });
     try {
       const res = await bridge.probeAndApplyMirrors(mirrorMode === "auto");
-      setSortedResults(res.results || []);
+      const nextResults = res.results || [];
+      const nextMap: Record<string, MirrorCheckResult> = {};
+      for (const item of nextResults) {
+        nextMap[item.domain] = item;
+      }
+      queryClient.setQueryData<CachedMirrorProbeState>(queryKeys.mirrorProbe, {
+        results: nextResults,
+        probeMap: nextMap,
+        updatedAt: Date.now(),
+      });
       onBootstrapChange(res.bootstrap);
       if (res.bootstrap?.mirror_health) {
         onMirrorHealthChange(res.bootstrap.mirror_health);
@@ -311,12 +356,19 @@ export function MirrorModal({
                       onClick={async (e) => {
                         e.stopPropagation();
                         await bridge.removeUserMirror(m.domain);
-                        setSortedResults((prev) => prev.filter((x) => x.domain !== m.domain));
-                        setProbeMap((prev) => {
-                          const copy = { ...prev };
-                          delete copy[m.domain];
-                          return copy;
-                        });
+                        queryClient.setQueryData<CachedMirrorProbeState>(
+                          queryKeys.mirrorProbe,
+                          (prev) => {
+                            if (!prev) return EMPTY_PROBE_STATE;
+                            const nextMap = { ...prev.probeMap };
+                            delete nextMap[m.domain];
+                            return {
+                              results: prev.results.filter((x) => x.domain !== m.domain),
+                              probeMap: nextMap,
+                              updatedAt: Date.now(),
+                            };
+                          },
+                        );
                         onBootstrapChange(await bridge.getBootstrapState());
                         onNotify("已移除个人域名");
                       }}

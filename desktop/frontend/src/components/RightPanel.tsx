@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Check,
   ExternalLink,
@@ -16,6 +17,7 @@ import {
   formatBytes,
   localCoverUrl,
 } from "../lib/bridge";
+import { queryKeys } from "../lib/queryClient";
 import type { LocalBook, TransferTask, ZLibBook } from "../types";
 import {
   AnimDownloadBookIcon,
@@ -60,6 +62,19 @@ interface RightPanelProps {
   onDeleteLocal: (book: LocalBook) => void;
 }
 
+function mergeBookDetail(base: ZLibBook, full?: ZLibBook | null): ZLibBook {
+  if (!full?.id) return base;
+  return {
+    ...base,
+    ...full,
+    cover: full.cover || base.cover,
+    authors: full.authors && full.authors.length > 0 ? full.authors : base.authors,
+    extension: full.extension || base.extension,
+    size: full.size || base.size,
+    year: full.year || base.year,
+  };
+}
+
 export function RightPanel({
   mode,
   localBooks,
@@ -73,39 +88,23 @@ export function RightPanel({
   onOpenScraper,
   onDeleteLocal,
 }: RightPanelProps) {
-  const [detailBook, setDetailBook] = useState<ZLibBook | null>(null);
-  const [loadingDetail, setLoadingDetail] = useState(false);
   const [confirmDeletePath, setConfirmDeletePath] = useState<string | null>(null);
 
   useEffect(() => {
     setConfirmDeletePath(null);
   }, [mode]);
 
-  useEffect(() => {
-    if (mode?.kind !== "online") {
-      setDetailBook(null);
-      return;
-    }
-    setDetailBook(mode.book);
-    const ref = bookRef(mode.book);
-    if (!ref) return;
-    let active = true;
-    setLoadingDetail(true);
-    bridge
-      .getBookDetail(ref)
-      .then((full) => {
-        if (active && full?.id) {
-          setDetailBook(full);
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoadingDetail(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [mode?.kind === "online" ? bookRef(mode.book) : ""]);
+  const targetRef = mode?.kind === "online" ? bookRef(mode.book) : "";
+  const detailQuery = useQuery({
+    queryKey: queryKeys.bookDetail(targetRef),
+    queryFn: () => bridge.getBookDetail(targetRef),
+    enabled: Boolean(mode?.kind === "online" && targetRef),
+    staleTime: 60 * 60 * 1000, // 1 hour
+  });
+
+  const detailBook =
+    mode?.kind === "online" ? mergeBookDetail(mode.book, detailQuery.data) : null;
+  const loadingDetail = detailQuery.isFetching && !detailQuery.data;
 
   if (!mode) return null;
 

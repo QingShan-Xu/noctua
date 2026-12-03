@@ -9,30 +9,37 @@ import (
 	"sync"
 
 	"github.com/heartleo/zlib/internal/config"
+	"github.com/heartleo/zlib/internal/zlib"
 )
+
+const maxQueryCacheBytes = 4 << 20 // 4 MiB safety cap for persisted frontend query cache
 
 // DesktopSettings stores desktop-specific preferences in ~/.config/zlib/desktop.json
 // alongside the CLI's session.json, config.json, weread.json, and kindle.json.
 type DesktopSettings struct {
-	DownloadDir      string   `json:"download_dir"`
-	LibraryDirs      []string `json:"library_dirs,omitempty"`
-	ProxyURL         string   `json:"proxy_url,omitempty"`
-	WeReadProxyURL   string   `json:"weread_proxy_url,omitempty"`
-	KindlePassword   string   `json:"kindle_password,omitempty"`
-	GoogleBooksKey   string   `json:"google_books_key,omitempty"`
-	WeReadAPIKey     string   `json:"weread_api_key,omitempty"`
-	MetaSources      []string `json:"meta_sources,omitempty"`
-	NameLayout       string   `json:"name_layout,omitempty"`
-	Theme            string   `json:"theme,omitempty"`
-	ColorScheme      string   `json:"color_scheme,omitempty"`
-	MirrorMode           string   `json:"mirror_mode,omitempty"` // auto | manual
-	RemoteMirrors        []string `json:"remote_mirrors,omitempty"`
-	IgnoredUpdateVersion string   `json:"ignored_update_version,omitempty"`
-	RecentSearches       []string `json:"recent_searches,omitempty"`
-	HasKindlePwdHint bool     `json:"has_kindle_pwd_hint,omitempty"`
+	DownloadDir          string            `json:"download_dir"`
+	LibraryDirs          []string          `json:"library_dirs,omitempty"`
+	ProxyURL             string            `json:"proxy_url,omitempty"`
+	WeReadProxyURL       string            `json:"weread_proxy_url,omitempty"`
+	KindlePassword       string            `json:"kindle_password,omitempty"`
+	GoogleBooksKey       string            `json:"google_books_key,omitempty"`
+	WeReadAPIKey         string            `json:"weread_api_key,omitempty"`
+	MetaSources          []string          `json:"meta_sources,omitempty"`
+	NameLayout           string            `json:"name_layout,omitempty"`
+	Theme                string            `json:"theme,omitempty"`
+	ColorScheme          string            `json:"color_scheme,omitempty"`
+	MirrorMode           string            `json:"mirror_mode,omitempty"` // auto | manual
+	RemoteMirrors        []string          `json:"remote_mirrors,omitempty"`
+	IgnoredUpdateVersion string            `json:"ignored_update_version,omitempty"`
+	RecentSearches       []string          `json:"recent_searches,omitempty"`
+	CachedProfile        *zlib.UserProfile `json:"cached_profile,omitempty"`
+	HasKindlePwdHint     bool              `json:"has_kindle_pwd_hint,omitempty"`
 }
 
-var settingsMu sync.Mutex
+var (
+	settingsMu   sync.Mutex
+	queryCacheMu sync.Mutex
+)
 
 func defaultDownloadDir() string {
 	home, err := os.UserHomeDir()
@@ -160,4 +167,91 @@ func (s DesktopSettings) RedactForFrontend() DesktopSettings {
 	out.HasKindlePwdHint = strings.TrimSpace(s.KindlePassword) != ""
 	out.KindlePassword = ""
 	return out
+}
+
+func queryCachePath() (string, error) {
+	dir, err := config.Dir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "query_cache.json"), nil
+}
+
+// LoadQueryCacheFile reads the persisted TanStack Query snapshot from ~/.config/zlib/query_cache.json.
+func LoadQueryCacheFile() (string, error) {
+	queryCacheMu.Lock()
+	defer queryCacheMu.Unlock()
+
+	path, err := queryCachePath()
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if info.Size() > maxQueryCacheBytes {
+		_ = os.Remove(path)
+		return "", nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+// SaveQueryCacheFile atomically writes the serialized TanStack Query snapshot to disk.
+func SaveQueryCacheFile(raw string) error {
+	queryCacheMu.Lock()
+	defer queryCacheMu.Unlock()
+
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return removeQueryCacheFileLocked()
+	}
+	if len(trimmed) > maxQueryCacheBytes {
+		return nil
+	}
+	path, err := queryCachePath()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".query_cache.json-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.WriteString(trimmed); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// RemoveQueryCacheFile deletes ~/.config/zlib/query_cache.json if present.
+func RemoveQueryCacheFile() error {
+	queryCacheMu.Lock()
+	defer queryCacheMu.Unlock()
+	return removeQueryCacheFileLocked()
+}
+
+func removeQueryCacheFileLocked() error {
+	path, err := queryCachePath()
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }

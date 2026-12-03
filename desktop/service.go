@@ -84,6 +84,10 @@ func NewDesktopService() (*DesktopService, error) {
 
 	s.applyTrustedMirrors()
 	s.rebuildClientFromDisk()
+	if s.loggedIn && settings.CachedProfile != nil {
+		cp := *settings.CachedProfile
+		s.cachedProfile = &cp
+	}
 	s.setMirrorHealth(MirrorHealthStatus{
 		Domain: s.activeDomain(),
 		Status: "checking",
@@ -404,18 +408,6 @@ func (s *DesktopService) GetBootstrapState(ctx context.Context) (BootstrapState,
 		domain = client.Domain()
 	}
 
-	if loggedIn && profile == nil && client != nil {
-		pCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-		p, err := client.GetProfileContext(pCtx)
-		cancel()
-		if err == nil {
-			s.mu.Lock()
-			s.cachedProfile = &p
-			profile = &p
-			s.mu.Unlock()
-		}
-	}
-
 	var wrState WeReadState
 	if creds, err := config.LoadWeRead(); err == nil && creds.Valid() {
 		wrState = WeReadState{
@@ -461,6 +453,10 @@ func (s *DesktopService) SaveSettings(ctx context.Context, next DesktopSettings)
 	}
 	if len(next.RemoteMirrors) == 0 && len(s.settings.RemoteMirrors) > 0 {
 		next.RemoteMirrors = append([]string(nil), s.settings.RemoteMirrors...)
+	}
+	if next.CachedProfile == nil && s.settings.CachedProfile != nil {
+		cp := *s.settings.CachedProfile
+		next.CachedProfile = &cp
 	}
 	if strings.TrimSpace(next.DownloadDir) == "" {
 		next.DownloadDir = defaultDownloadDir()
@@ -882,7 +878,11 @@ func (s *DesktopService) LoginZLib(ctx context.Context, domain, email, password 
 	s.loggedIn = true
 	s.email = email
 	s.cachedProfile = &profile
+	cp := profile
+	s.settings.CachedProfile = &cp
+	nextSettings := s.settings
 	s.mu.Unlock()
+	_ = SaveDesktopSettings(nextSettings)
 	s.triggerHealthCheck()
 
 	return s.GetBootstrapState(ctx)
@@ -942,7 +942,11 @@ func (s *DesktopService) ImportCookiesZLib(ctx context.Context, domain, rawCooki
 	s.loggedIn = true
 	s.email = profile.Email
 	s.cachedProfile = &profile
+	cp := profile
+	s.settings.CachedProfile = &cp
+	nextSettings := s.settings
 	s.mu.Unlock()
+	_ = SaveDesktopSettings(nextSettings)
 	s.triggerHealthCheck()
 
 	return s.GetBootstrapState(ctx)
@@ -1053,7 +1057,12 @@ func (s *DesktopService) LogoutZLib(ctx context.Context) (BootstrapState, error)
 	}
 	s.loggedIn = false
 	s.cachedProfile = nil
+	s.settings.CachedProfile = nil
+	nextSettings := s.settings
 	s.mu.Unlock()
+
+	_ = SaveDesktopSettings(nextSettings)
+	_ = RemoveQueryCacheFile()
 
 	if _, err := config.RemoveSession(); err != nil {
 		return BootstrapState{}, err
@@ -1073,8 +1082,27 @@ func (s *DesktopService) RefreshProfile(ctx context.Context) (*zlib.UserProfile,
 	}
 	s.mu.Lock()
 	s.cachedProfile = &profile
+	cp := profile
+	s.settings.CachedProfile = &cp
+	nextSettings := s.settings
 	s.mu.Unlock()
+	_ = SaveDesktopSettings(nextSettings)
 	return &profile, nil
+}
+
+// LoadQueryCache reads the persisted TanStack Query snapshot from ~/.config/zlib/query_cache.json.
+func (s *DesktopService) LoadQueryCache(_ context.Context) (string, error) {
+	return LoadQueryCacheFile()
+}
+
+// SaveQueryCache persists the serialized TanStack Query snapshot to ~/.config/zlib/query_cache.json.
+func (s *DesktopService) SaveQueryCache(_ context.Context, raw string) error {
+	return SaveQueryCacheFile(raw)
+}
+
+// ClearQueryCache deletes ~/.config/zlib/query_cache.json.
+func (s *DesktopService) ClearQueryCache(_ context.Context) error {
+	return RemoveQueryCacheFile()
 }
 
 // SearchBooks queries Z-Library EAPI search with optional filters.

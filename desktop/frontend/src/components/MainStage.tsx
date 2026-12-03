@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   List,
   Loader2,
+  RefreshCw,
   Trash2,
   XCircle,
 } from "lucide-react";
@@ -53,11 +54,15 @@ interface MainStageProps {
   favorites: ZLibBook[];
   historyItems: HistoryItem[];
   feedLoading: boolean;
+  favoritesLoading?: boolean;
+  historyLoading?: boolean;
+  libraryRefreshing?: boolean;
   searchQuery: string;
   searchBooks: ZLibBook[];
   searchPage: number;
   searchTotalPages: number;
   searching: boolean;
+  searchFetching?: boolean;
   searchError: string;
   formatFilter: string;
   langFilter: string;
@@ -66,6 +71,11 @@ interface MainStageProps {
   onLangChange: (lang: string) => void;
   onOrderChange: (order: string) => void;
   onSearchPage: (page: number) => void;
+  onRefreshDiscover?: () => void;
+  onRefreshFavorites?: () => void;
+  onRefreshHistory?: () => void;
+  onRefreshLibrary?: () => void;
+  onRefreshSearch?: () => void;
   localBooks: LocalBook[];
   tasks: TransferTask[];
   isDraggingFiles: boolean;
@@ -193,11 +203,15 @@ export function MainStage({
   favorites,
   historyItems,
   feedLoading,
+  favoritesLoading = false,
+  historyLoading = false,
+  libraryRefreshing = false,
   searchQuery,
   searchBooks,
   searchPage,
   searchTotalPages,
   searching,
+  searchFetching = false,
   searchError,
   formatFilter,
   langFilter,
@@ -206,6 +220,11 @@ export function MainStage({
   onLangChange,
   onOrderChange,
   onSearchPage,
+  onRefreshDiscover,
+  onRefreshFavorites,
+  onRefreshHistory,
+  onRefreshLibrary,
+  onRefreshSearch,
   localBooks,
   tasks,
   isDraggingFiles,
@@ -297,6 +316,13 @@ export function MainStage({
                 className="w-48 bg-transparent text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none"
               />
             </div>
+            {onRefreshLibrary && (
+              <RefreshIconButton
+                refreshing={libraryRefreshing}
+                label="重新扫描本地书库"
+                onClick={onRefreshLibrary}
+              />
+            )}
             <ViewLayoutSwitcher viewLayout={viewLayout} onChange={onViewLayoutChange} />
           </div>
         </div>
@@ -439,12 +465,24 @@ export function MainStage({
 
         <div className="mb-5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <BookMarkEmblem spinning={searching} className="h-6 w-6 text-[var(--accent)]" />
+            <BookMarkEmblem
+              spinning={searching || searchFetching}
+              className="h-6 w-6 text-[var(--accent)]"
+            />
             <h1 className="font-editorial text-2xl font-bold text-[var(--text-primary)]">
               搜索：{searchQuery}
             </h1>
           </div>
-          <ViewLayoutSwitcher viewLayout={viewLayout} onChange={onViewLayoutChange} />
+          <div className="flex items-center gap-2">
+            {onRefreshSearch && (
+              <RefreshIconButton
+                refreshing={searchFetching}
+                label="刷新搜索结果"
+                onClick={onRefreshSearch}
+              />
+            )}
+            <ViewLayoutSwitcher viewLayout={viewLayout} onChange={onViewLayoutChange} />
+          </div>
         </div>
 
         {searchError && (
@@ -565,7 +603,16 @@ export function MainStage({
           <h1 className="font-editorial text-2xl font-bold text-[var(--text-primary)]">
             云端收藏
           </h1>
-          <ViewLayoutSwitcher viewLayout={viewLayout} onChange={onViewLayoutChange} />
+          <div className="flex items-center gap-2">
+            {onRefreshFavorites && (
+              <RefreshIconButton
+                refreshing={favoritesLoading}
+                label="刷新云端收藏"
+                onClick={onRefreshFavorites}
+              />
+            )}
+            <ViewLayoutSwitcher viewLayout={viewLayout} onChange={onViewLayoutChange} />
+          </div>
         </div>
         <BookCollectionSection
           title="云端收藏"
@@ -573,7 +620,7 @@ export function MainStage({
           books={favorites}
           localBooks={localBooks}
           tasks={tasks}
-          loading={feedLoading}
+          loading={favoritesLoading}
           viewLayout={viewLayout}
           selectedOnlineRef={selectedOnlineRef}
           onSelectOnline={onSelectOnline}
@@ -663,6 +710,13 @@ export function MainStage({
               >
                 清空已完成
               </button>
+            )}
+            {onRefreshHistory && (
+              <RefreshIconButton
+                refreshing={historyLoading}
+                label="刷新下载历史"
+                onClick={onRefreshHistory}
+              />
             )}
           </div>
         </div>
@@ -802,7 +856,9 @@ export function MainStage({
               </div>
             )}
 
-            {historyItems.length === 0 ? (
+            {historyLoading && historyItems.length === 0 ? (
+              <PageTurnLoader label="正在读取下载历史…" />
+            ) : historyItems.length === 0 ? (
               <div className="py-6">
                 <SteamingTeaBooksVignette label="暂无下载历史" />
               </div>
@@ -917,6 +973,13 @@ export function MainStage({
               </button>
             ))}
           </div>
+          {onRefreshDiscover && (
+            <RefreshIconButton
+              refreshing={feedLoading}
+              label="刷新精选书架"
+              onClick={onRefreshDiscover}
+            />
+          )}
           <ViewLayoutSwitcher viewLayout={viewLayout} onChange={onViewLayoutChange} />
         </div>
       </div>
@@ -972,6 +1035,29 @@ export function MainStage({
         )}
       </div>
     </main>
+  );
+}
+
+function RefreshIconButton({
+  refreshing,
+  label,
+  onClick,
+}: {
+  refreshing?: boolean;
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      disabled={refreshing}
+      onClick={onClick}
+      className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-60"
+    >
+      <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin text-[var(--accent)]" : ""}`} />
+    </button>
   );
 }
 

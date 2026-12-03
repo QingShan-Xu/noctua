@@ -1,5 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { bookRef, bridge, isWailsEnv, onEvent, uploadDroppedFiles } from "./lib/bridge";
+import {
+  accountCacheKey,
+  clearUserScopedQueryCache,
+  libraryRootsCacheKey,
+  queryKeys,
+  type SearchQueryKeyParams,
+} from "./lib/queryClient";
 import { BookMarkEmblem } from "./components/BookMotion";
 import type {
   BootstrapState,
@@ -11,6 +23,7 @@ import type {
   SearchResult,
   TransferTask,
   UpdateStatus,
+  UserProfile,
   ZLibBook,
 } from "./types";
 import { TopBar } from "./components/TopBar";
@@ -43,38 +56,51 @@ type PendingAction =
   | { kind: "send_kindle"; path: string }
   | null;
 
+const EMPTY_ZLIB_BOOKS: ZLibBook[] = [];
+const EMPTY_HISTORY_ITEMS: HistoryItem[] = [];
+const EMPTY_LOCAL_BOOKS: LocalBook[] = [];
+const EMPTY_SEARCH_PARAMS: SearchQueryKeyParams = {
+  query: "",
+  page: 1,
+  fmt: "",
+  lang: "",
+  order: "popular",
+};
+
 export default function App() {
-  const [bootstrap, setBootstrap] = useState<BootstrapState | null>(null);
-  const [mirrorHealth, setMirrorHealth] = useState<MirrorHealthStatus | null>(null);
-  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
+  const queryClient = useQueryClient();
+  const initialCachedBootstrap =
+    queryClient.getQueryData<BootstrapState>(queryKeys.bootstrap) ?? null;
+
+  const [mirrorHealth, setMirrorHealth] = useState<MirrorHealthStatus | null>(
+    () => initialCachedBootstrap?.mirror_health ?? null,
+  );
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(
+    () => initialCachedBootstrap?.update_status ?? null,
+  );
   const [probingMirror, setProbingMirror] = useState(false);
 
   const [navMode, setNavMode] = useState<NavMode>("discover");
   const [viewLayout, setViewLayout] = useState<"grid" | "list">("grid");
   const [discoverFilter, setDiscoverFilter] = useState<DiscoverFilter>("all");
   const [libraryFormatFilter, setLibraryFormatFilter] = useState("");
-  const [colorScheme, setColorScheme] = useState<"paper" | "graphite">("paper");
-  const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const [colorScheme, setColorScheme] = useState<"paper" | "graphite">(() =>
+    initialCachedBootstrap?.settings?.color_scheme === "graphite" ? "graphite" : "paper",
+  );
+  const [recentSearches, setRecentSearches] = useState<string[]>(
+    () => initialCachedBootstrap?.settings?.recent_searches ?? [],
+  );
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
-
-  const [popular, setPopular] = useState<ZLibBook[]>([]);
-  const [recommended, setRecommended] = useState<ZLibBook[]>([]);
-  const [favorites, setFavorites] = useState<ZLibBook[]>([]);
-  const [historyItems, setHistoryItems] = useState<HistoryItem[]>([]);
-  const [feedLoading, setFeedLoading] = useState(false);
 
   const [query, setQuery] = useState("");
   const [formatFilter, setFormatFilter] = useState("");
   const [langFilter, setLangFilter] = useState("");
   const [orderFilter, setOrderFilter] = useState("popular");
-  const [searchBooks, setSearchBooks] = useState<ZLibBook[]>([]);
-  const [searchPage, setSearchPage] = useState(1);
-  const [searchTotalPages, setSearchTotalPages] = useState(1);
-  const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState("");
+  const [activeSearch, setActiveSearch] = useState<SearchQueryKeyParams | null>(null);
 
-  const [localBooks, setLocalBooks] = useState<LocalBook[]>([]);
-  const [tasks, setTasks] = useState<TransferTask[]>([]);
+  const [tasks, setTasks] = useState<TransferTask[]>(
+    () => initialCachedBootstrap?.tasks ?? [],
+  );
   const [rightMode, setRightMode] = useState<RightPanelMode>(null);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -86,6 +112,8 @@ export default function App() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const pendingRef = useRef<PendingAction>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const didInitialProbeRef = useRef(false);
+  const mountTimestampRef = useRef(Date.now());
 
   const notify = useCallback((msg: string, isError = false) => {
     const id = Date.now() + Math.random();
@@ -95,85 +123,261 @@ export default function App() {
     }, 3200);
   }, []);
 
+  const applyBootstrapSideState = useCallback((state: BootstrapState) => {
+    if (state.mirror_health) {
+      setMirrorHealth(state.mirror_health);
+    }
+    if (state.update_status) {
+      setUpdateStatus(state.update_status);
+    }
+    if (
+      state.settings?.color_scheme === "graphite" ||
+      state.settings?.color_scheme === "paper"
+    ) {
+      setColorScheme(state.settings.color_scheme);
+    }
+    if (state.settings?.recent_searches) {
+      setRecentSearches(state.settings.recent_searches);
+    }
+    if (state.tasks) {
+      setTasks(state.tasks);
+    }
+  }, []);
+
+  const setBootstrap = useCallback(
+    (
+      updater:
+        | BootstrapState
+        | ((prev: BootstrapState | null) => BootstrapState | null),
+    ) => {
+      queryClient.setQueryData<BootstrapState | undefined>(
+        queryKeys.bootstrap,
+        (prev) => {
+          const next =
+            typeof updater === "function" ? updater(prev ?? null) : updater;
+          return next ?? undefined;
+        },
+      );
+    },
+    [queryClient],
+  );
+
+  // 1. Bootstrap State Query (hydrated at 0ms from persisted cache, silently verified on mount)
+  const bootstrapQuery = useQuery({
+    queryKey: queryKeys.bootstrap,
+    queryFn: () => bridge.getBootstrapState(),
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+
+  const rawBootstrap = bootstrapQuery.data ?? null;
+  const acctKey = accountCacheKey(rawBootstrap);
+  const rootsKey = libraryRootsCacheKey(rawBootstrap);
+
+  // Sync side state when fresh GetBootstrapState arrives from Go backend
+  useEffect(() => {
+    const state = bootstrapQuery.data;
+    if (!state || bootstrapQuery.dataUpdatedAt < mountTimestampRef.current) {
+      return;
+    }
+    applyBootstrapSideState(state);
+
+    if (!state.auth.logged_in) {
+      void clearUserScopedQueryCache(queryClient);
+      if (!didInitialProbeRef.current) {
+        didInitialProbeRef.current = true;
+        setProbingMirror(true);
+        bridge
+          .autoSelectMirror()
+          .then((updated) => {
+            setBootstrap(updated);
+            applyBootstrapSideState(updated);
+          })
+          .catch(() => {})
+          .finally(() => setProbingMirror(false));
+      }
+    }
+  }, [
+    applyBootstrapSideState,
+    bootstrapQuery.data,
+    bootstrapQuery.dataUpdatedAt,
+    queryClient,
+    setBootstrap,
+  ]);
+
+  // 2. Background Profile / Quota Query (non-blocking 5m staleTime)
+  const profileQuery = useQuery({
+    queryKey: queryKeys.profile(acctKey),
+    queryFn: () => bridge.refreshProfile(),
+    enabled: Boolean(rawBootstrap?.auth.logged_in),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const bootstrap = useMemo<BootstrapState | null>(() => {
+    if (!rawBootstrap) return null;
+    const latestProfile: UserProfile | undefined =
+      profileQuery.data ?? rawBootstrap.auth.profile;
+    if (latestProfile === rawBootstrap.auth.profile) {
+      return rawBootstrap;
+    }
+    return {
+      ...rawBootstrap,
+      auth: {
+        ...rawBootstrap.auth,
+        profile: latestProfile,
+      },
+    };
+  }, [profileQuery.data, rawBootstrap]);
+
   const refreshBootstrap = useCallback(async () => {
     try {
-      const state = await bridge.getBootstrapState();
-      setBootstrap(state);
-      if (state.mirror_health) {
-        setMirrorHealth(state.mirror_health);
-      }
-      if (state.update_status) {
-        setUpdateStatus(state.update_status);
-      }
-      if (state.settings?.color_scheme === "graphite" || state.settings?.color_scheme === "paper") {
-        setColorScheme(state.settings.color_scheme);
-      }
-      if (state.settings?.recent_searches) {
-        setRecentSearches(state.settings.recent_searches);
-      }
-      if (state.tasks) setTasks(state.tasks);
+      const state = await queryClient.fetchQuery({
+        queryKey: queryKeys.bootstrap,
+        queryFn: () => bridge.getBootstrapState(),
+        staleTime: 0,
+      });
+      applyBootstrapSideState(state);
       return state;
     } catch (err) {
       notify(err instanceof Error ? err.message : String(err), true);
       return null;
     }
-  }, [notify]);
+  }, [applyBootstrapSideState, notify, queryClient]);
+
+  // 3. Local Library Query (0ms cached shelf + silent background disk scan)
+  const localLibraryQuery = useQuery({
+    queryKey: queryKeys.localLibrary(rootsKey),
+    queryFn: () => bridge.scanLocalLibrary(),
+    staleTime: 60 * 1000,
+    refetchOnMount: "always",
+  });
+  const localBooks = localLibraryQuery.data ?? EMPTY_LOCAL_BOOKS;
+
+  const setLocalBooksCache = useCallback(
+    (updater: LocalBook[] | ((prev: LocalBook[]) => LocalBook[])) => {
+      queryClient.setQueryData<LocalBook[]>(
+        queryKeys.localLibrary(rootsKey),
+        (prev) => {
+          const base = prev ?? EMPTY_LOCAL_BOOKS;
+          return typeof updater === "function" ? updater(base) : updater;
+        },
+      );
+    },
+    [queryClient, rootsKey],
+  );
 
   const refreshLocalLibrary = useCallback(async () => {
     try {
-      const list = await bridge.scanLocalLibrary();
-      setLocalBooks(list || []);
-    } catch {
-      // keep existing list
-    }
-  }, []);
-
-  // Startup: load state, scan local books, and silently auto-select fastest healthy mirror
-  useEffect(() => {
-    refreshBootstrap().then((state) => {
-      if (state && !state.auth.logged_in) {
-        setProbingMirror(true);
-        bridge
-          .autoSelectMirror()
-          .then((updated) => setBootstrap(updated))
-          .catch(() => {})
-          .finally(() => setProbingMirror(false));
-      }
-    });
-    refreshLocalLibrary();
-  }, [refreshBootstrap, refreshLocalLibrary]);
-
-  // Load curated shelves & favorites when logged in
-  useEffect(() => {
-    if (!bootstrap?.auth.logged_in) {
-      setPopular([]);
-      setRecommended([]);
-      setFavorites([]);
-      setHistoryItems([]);
-      return;
-    }
-    let active = true;
-    setFeedLoading(true);
-    Promise.allSettled([
-      bridge.getFeed<SearchResult>("popular", 1),
-      bridge.getFeed<SearchResult>("recommended", 1),
-      bridge.getFeed<SearchResult>("favorites", 1),
-      bridge.getFeed<HistoryResult>("history", 1),
-    ])
-      .then(([pop, rec, fav, hist]) => {
-        if (!active) return;
-        if (pop.status === "fulfilled") setPopular(pop.value.books || []);
-        if (rec.status === "fulfilled") setRecommended(rec.value.books || []);
-        if (fav.status === "fulfilled") setFavorites(fav.value.books || []);
-        if (hist.status === "fulfilled") setHistoryItems(hist.value.items || []);
-      })
-      .finally(() => {
-        if (active) setFeedLoading(false);
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.localLibrary(rootsKey),
       });
-    return () => {
-      active = false;
-    };
-  }, [bootstrap?.auth.logged_in, bootstrap?.auth.domain]);
+    } catch {
+      // keep cached local list
+    }
+  }, [queryClient, rootsKey]);
+
+  // 4. Curated Shelves & Cloud Feeds (keyed by account, NOT mirror domain -> zero wipe on mirror switch!)
+  const [popQuery, recQuery, favQuery, histQuery] = useQueries({
+    queries: [
+      {
+        queryKey: queryKeys.feed(acctKey, "popular"),
+        queryFn: () => bridge.getFeed<SearchResult>("popular", 1),
+        enabled: Boolean(bootstrap?.auth.logged_in),
+        staleTime: 30 * 60 * 1000, // 30 minutes
+      },
+      {
+        queryKey: queryKeys.feed(acctKey, "recommended"),
+        queryFn: () => bridge.getFeed<SearchResult>("recommended", 1),
+        enabled: Boolean(bootstrap?.auth.logged_in),
+        staleTime: 30 * 60 * 1000, // 30 minutes
+      },
+      {
+        queryKey: queryKeys.feed(acctKey, "favorites"),
+        queryFn: () => bridge.getFeed<SearchResult>("favorites", 1),
+        enabled: Boolean(bootstrap?.auth.logged_in),
+        staleTime: 5 * 60 * 1000, // 5 minutes
+      },
+      {
+        queryKey: queryKeys.feed(acctKey, "history"),
+        queryFn: () => bridge.getFeed<HistoryResult>("history", 1),
+        enabled: Boolean(bootstrap?.auth.logged_in),
+        staleTime: 5 * 60 * 1000, // 5 minutes
+      },
+    ],
+  });
+
+  const popular = bootstrap?.auth.logged_in
+    ? popQuery.data?.books ?? EMPTY_ZLIB_BOOKS
+    : EMPTY_ZLIB_BOOKS;
+  const recommended = bootstrap?.auth.logged_in
+    ? recQuery.data?.books ?? EMPTY_ZLIB_BOOKS
+    : EMPTY_ZLIB_BOOKS;
+  const favorites = bootstrap?.auth.logged_in
+    ? favQuery.data?.books ?? EMPTY_ZLIB_BOOKS
+    : EMPTY_ZLIB_BOOKS;
+  const historyItems = bootstrap?.auth.logged_in
+    ? histQuery.data?.items ?? EMPTY_HISTORY_ITEMS
+    : EMPTY_HISTORY_ITEMS;
+
+  const discoverFetching = popQuery.isFetching || recQuery.isFetching;
+  const favoritesFetching = favQuery.isFetching;
+  const historyFetching = histQuery.isFetching;
+
+  // When active mirror changes, automatically retry any previously failed queries without wiping cached shelves
+  useEffect(() => {
+    if (!bootstrap?.auth.logged_in || !bootstrap?.auth.domain) return;
+    void queryClient.invalidateQueries({
+      predicate: (q) => q.state.status === "error",
+    });
+  }, [bootstrap?.auth.domain, bootstrap?.auth.logged_in, queryClient]);
+
+  // 5. Search Books Query (cached 10m + smooth same-query pagination)
+  const searchQueryObj = useQuery({
+    queryKey: queryKeys.search(activeSearch ?? EMPTY_SEARCH_PARAMS),
+    queryFn: () =>
+      bridge.searchBooks({
+        query: activeSearch!.query,
+        page: activeSearch!.page,
+        count: 25,
+        exact: false,
+        from_year: 0,
+        to_year: 0,
+        languages: activeSearch!.lang ? [activeSearch!.lang] : [],
+        extensions: activeSearch!.fmt ? [activeSearch!.fmt] : [],
+        order: activeSearch!.order,
+      }),
+    enabled: Boolean(activeSearch?.query && bootstrap?.auth.logged_in),
+    staleTime: 10 * 60 * 1000,
+    placeholderData: (previousData, previousQuery) => {
+      const prevParams = previousQuery?.queryKey?.[1] as
+        | SearchQueryKeyParams
+        | undefined;
+      if (prevParams && activeSearch && prevParams.query === activeSearch.query) {
+        return previousData;
+      }
+      return undefined;
+    },
+  });
+
+  const searchBooks = activeSearch
+    ? searchQueryObj.data?.books ?? EMPTY_ZLIB_BOOKS
+    : EMPTY_ZLIB_BOOKS;
+  const searchPage = activeSearch
+    ? searchQueryObj.data?.page || activeSearch.page
+    : 1;
+  const searchTotalPages = activeSearch
+    ? Math.max(1, searchQueryObj.data?.total_pages || 1)
+    : 1;
+  const searchingInitial = Boolean(
+    activeSearch && searchQueryObj.isFetching && searchBooks.length === 0,
+  );
+  const searchFetching = Boolean(activeSearch && searchQueryObj.isFetching);
+  const searchError =
+    activeSearch && searchQueryObj.error
+      ? searchQueryObj.error instanceof Error
+        ? searchQueryObj.error.message
+        : String(searchQueryObj.error)
+      : "";
 
   // Live backend events (tasks, quota, library, native file drop)
   useEffect(() => {
@@ -189,17 +393,13 @@ export default function App() {
       });
     });
     const unsubQuota = onEvent("quota:refresh", () => {
-      bridge
-        .refreshProfile()
-        .then((profile) => {
-          setBootstrap((prev) =>
-            prev ? { ...prev, auth: { ...prev.auth, profile } } : prev,
-          );
-        })
-        .catch(() => {});
+      void queryClient.invalidateQueries({ queryKey: queryKeys.profile(acctKey) });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.feed(acctKey, "history"),
+      });
     });
     const unsubLib = onEvent("library:refresh", () => {
-      refreshLocalLibrary();
+      void refreshLocalLibrary();
     });
     const unsubDrag = onEvent<boolean>("filedrop:dragging", (dragging) => {
       setIsDraggingFiles(Boolean(dragging));
@@ -207,7 +407,7 @@ export default function App() {
     const unsubDropped = onEvent<DroppedBooksEvent>("filedrop:imported", (ev) => {
       setIsDraggingFiles(false);
       const nextBooks = ev.books || [];
-      setLocalBooks(nextBooks);
+      setLocalBooksCache(nextBooks);
       setNavMode("library");
       if (nextBooks[0]) {
         setRightMode({ kind: "local", book: nextBooks[0] });
@@ -234,7 +434,7 @@ export default function App() {
       unsubMirrorHealth();
       unsubUpdateStatus();
     };
-  }, [notify, refreshLocalLibrary]);
+  }, [acctKey, notify, queryClient, refreshLocalLibrary, setLocalBooksCache]);
 
   const persistRecentSearches = useCallback(
     async (nextList: string[], baseState?: BootstrapState | null) => {
@@ -251,7 +451,7 @@ export default function App() {
         // keep in-memory recent searches
       }
     },
-    [bootstrap],
+    [bootstrap, setBootstrap],
   );
 
   const executeSearch = useCallback(
@@ -282,35 +482,29 @@ export default function App() {
         return;
       }
       if (targetPage === 1) {
-        const nextRecent = [trimmed, ...recentSearches.filter((x) => x !== trimmed)].slice(0, 8);
-        persistRecentSearches(nextRecent, activeBootstrap);
+        const nextRecent = [
+          trimmed,
+          ...recentSearches.filter((x) => x !== trimmed),
+        ].slice(0, 8);
+        void persistRecentSearches(nextRecent, activeBootstrap);
       }
       setNavMode("search");
-      setSearching(true);
-      setSearchError("");
-      try {
-        const res = await bridge.searchBooks({
-          query: trimmed,
-          page: targetPage,
-          count: 25,
-          exact: false,
-          from_year: 0,
-          to_year: 0,
-          languages: lang ? [lang] : [],
-          extensions: fmt ? [fmt] : [],
-          order,
-        });
-        setSearchBooks(res.books || []);
-        setSearchPage(res.page || targetPage);
-        setSearchTotalPages(Math.max(1, res.total_pages || 1));
-      } catch (err) {
-        setSearchError(err instanceof Error ? err.message : String(err));
-        setSearchBooks([]);
-      } finally {
-        setSearching(false);
-      }
+      setActiveSearch({
+        query: trimmed,
+        page: targetPage,
+        fmt,
+        lang,
+        order,
+      });
     },
-    [bootstrap, formatFilter, langFilter, orderFilter, persistRecentSearches, recentSearches],
+    [
+      bootstrap,
+      formatFilter,
+      langFilter,
+      orderFilter,
+      persistRecentSearches,
+      recentSearches,
+    ],
   );
 
   const handleImportLocal = async () => {
@@ -322,7 +516,7 @@ export default function App() {
       const files = await bridge.pickEbookFiles();
       if (files && files.length > 0) {
         const next = await bridge.importFilesToLibrary(files);
-        setLocalBooks(next);
+        setLocalBooksCache(next);
         setNavMode("library");
         if (next[0]) setRightMode({ kind: "local", book: next[0] });
         notify(`已导入 ${files.length} 本书`);
@@ -337,7 +531,7 @@ export default function App() {
     if (!files || files.length === 0) return;
     try {
       const ev = await uploadDroppedFiles(files);
-      setLocalBooks(ev.books || []);
+      setLocalBooksCache(ev.books || []);
       setNavMode("library");
       if (ev.books?.[0]) {
         setRightMode({ kind: "local", book: ev.books[0] });
@@ -362,7 +556,11 @@ export default function App() {
   );
 
   const handleDownloadOnline = useCallback(
-    async (book: ZLibBook, afterAction: "" | "weread" | "kindle", stateOverride?: BootstrapState) => {
+    async (
+      book: ZLibBook,
+      afterAction: "" | "weread" | "kindle",
+      stateOverride?: BootstrapState,
+    ) => {
       const activeBootstrap = stateOverride || bootstrap;
       if (!activeBootstrap?.auth.logged_in) {
         pendingRef.current = { kind: "download", book, afterAction };
@@ -463,7 +661,7 @@ export default function App() {
   const handleDeleteLocal = async (book: LocalBook) => {
     try {
       await bridge.deleteLocalBook(book.path);
-      setLocalBooks((prev) => prev.filter((x) => x.path !== book.path));
+      setLocalBooksCache((prev) => prev.filter((x) => x.path !== book.path));
       setRightMode(null);
       notify("已删除");
     } catch (err) {
@@ -472,7 +670,8 @@ export default function App() {
   };
 
   const handleToggleColorScheme = async () => {
-    const nextScheme: "paper" | "graphite" = colorScheme === "paper" ? "graphite" : "paper";
+    const nextScheme: "paper" | "graphite" =
+      colorScheme === "paper" ? "graphite" : "paper";
     setColorScheme(nextScheme);
     if (!bootstrap?.settings) return;
     try {
@@ -486,6 +685,24 @@ export default function App() {
       // keep visual toggle even if persistence fails
     }
   };
+
+  const handleRefreshDiscover = useCallback(() => {
+    void Promise.all([popQuery.refetch(), recQuery.refetch()]);
+  }, [popQuery, recQuery]);
+
+  const handleRefreshFavorites = useCallback(() => {
+    void favQuery.refetch();
+  }, [favQuery]);
+
+  const handleRefreshHistory = useCallback(() => {
+    void histQuery.refetch();
+  }, [histQuery]);
+
+  const handleRefreshSearch = useCallback(() => {
+    if (activeSearch) {
+      void searchQueryObj.refetch();
+    }
+  }, [activeSearch, searchQueryObj]);
 
   // Global Keyboard Navigation (Esc to close modal/inspector, Arrows to browse shelf, Enter to open local book)
   const anyModalOpen =
@@ -538,7 +755,7 @@ export default function App() {
 
       if (e.key === "Enter" && activeTag !== "BUTTON" && rightMode?.kind === "local") {
         e.preventDefault();
-        handleOpenBook(rightMode.book.path);
+        void handleOpenBook(rightMode.book.path);
         return;
       }
 
@@ -646,7 +863,7 @@ export default function App() {
     if (!files || files.length === 0) return;
     try {
       const ev = await uploadDroppedFiles(files);
-      setLocalBooks(ev.books || []);
+      setLocalBooksCache(ev.books || []);
       setNavMode("library");
       if (ev.books?.[0]) {
         setRightMode({ kind: "local", book: ev.books[0] });
@@ -657,9 +874,13 @@ export default function App() {
     }
   };
 
-  const selectedOnlineRef = rightMode?.kind === "online" ? bookRef(rightMode.book) : undefined;
-  const selectedLocalPath = rightMode?.kind === "local" ? rightMode.book.path : undefined;
-  const runningTasks = tasks.filter((t) => t.status === "running" || t.status === "queued");
+  const selectedOnlineRef =
+    rightMode?.kind === "online" ? bookRef(rightMode.book) : undefined;
+  const selectedLocalPath =
+    rightMode?.kind === "local" ? rightMode.book.path : undefined;
+  const runningTasks = tasks.filter(
+    (t) => t.status === "running" || t.status === "queued",
+  );
   const activeTask = runningTasks[0] || null;
 
   if (!bootstrap) {
@@ -685,7 +906,7 @@ export default function App() {
           onOpenMirror={() => setMirrorModalOpen(true)}
           onLoggedIn={async (next) => {
             setBootstrap(next);
-            if (next.mirror_health) setMirrorHealth(next.mirror_health);
+            applyBootstrapSideState(next);
             notify("已登录");
             await resumePendingAction(next);
           }}
@@ -696,7 +917,10 @@ export default function App() {
           bootstrap={bootstrap}
           mirrorHealth={mirrorHealth}
           onClose={() => setMirrorModalOpen(false)}
-          onBootstrapChange={setBootstrap}
+          onBootstrapChange={(next) => {
+            setBootstrap(next);
+            applyBootstrapSideState(next);
+          }}
           onMirrorHealthChange={setMirrorHealth}
           onNotify={notify}
         />
@@ -762,7 +986,7 @@ export default function App() {
         <TopBar
           query={query}
           onQueryChange={setQuery}
-          onSubmitSearch={(q) => executeSearch(q, 1)}
+          onSubmitSearch={(q) => void executeSearch(q, 1)}
           onClearSearch={() => {
             setQuery("");
             if (navMode === "search") setNavMode("discover");
@@ -770,13 +994,13 @@ export default function App() {
           recentSearches={recentSearches}
           onSelectRecentSearch={(q) => {
             setQuery(q);
-            executeSearch(q, 1);
+            void executeSearch(q, 1);
           }}
           onRemoveRecentSearch={(q) => {
-            persistRecentSearches(recentSearches.filter((x) => x !== q));
+            void persistRecentSearches(recentSearches.filter((x) => x !== q));
           }}
           onClearRecentSearches={() => {
-            persistRecentSearches([]);
+            void persistRecentSearches([]);
           }}
           bootstrap={bootstrap}
           mirrorHealth={mirrorHealth}
@@ -799,29 +1023,38 @@ export default function App() {
             recommended={recommended}
             favorites={favorites}
             historyItems={historyItems}
-            feedLoading={feedLoading}
-            searchQuery={query}
+            feedLoading={discoverFetching}
+            favoritesLoading={favoritesFetching}
+            historyLoading={historyFetching}
+            libraryRefreshing={localLibraryQuery.isFetching}
+            searchQuery={activeSearch?.query || query}
             searchBooks={searchBooks}
             searchPage={searchPage}
             searchTotalPages={searchTotalPages}
-            searching={searching}
+            searching={searchingInitial}
+            searchFetching={searchFetching}
             searchError={searchError}
             formatFilter={formatFilter}
             langFilter={langFilter}
             orderFilter={orderFilter}
             onFormatChange={(fmt) => {
               setFormatFilter(fmt);
-              executeSearch(query, 1, fmt, langFilter, orderFilter);
+              void executeSearch(activeSearch?.query || query, 1, fmt, langFilter, orderFilter);
             }}
             onLangChange={(lang) => {
               setLangFilter(lang);
-              executeSearch(query, 1, formatFilter, lang, orderFilter);
+              void executeSearch(activeSearch?.query || query, 1, formatFilter, lang, orderFilter);
             }}
             onOrderChange={(order) => {
               setOrderFilter(order);
-              executeSearch(query, 1, formatFilter, langFilter, order);
+              void executeSearch(activeSearch?.query || query, 1, formatFilter, langFilter, order);
             }}
-            onSearchPage={(p) => executeSearch(query, p)}
+            onSearchPage={(p) => void executeSearch(activeSearch?.query || query, p)}
+            onRefreshDiscover={handleRefreshDiscover}
+            onRefreshFavorites={handleRefreshFavorites}
+            onRefreshHistory={handleRefreshHistory}
+            onRefreshLibrary={() => void refreshLocalLibrary()}
+            onRefreshSearch={handleRefreshSearch}
             localBooks={localBooks}
             tasks={tasks}
             isDraggingFiles={isDraggingFiles}
@@ -829,7 +1062,7 @@ export default function App() {
             selectedLocalPath={selectedLocalPath}
             onSelectOnline={(book) => setRightMode({ kind: "online", book })}
             onSelectLocal={(book) => setRightMode({ kind: "local", book })}
-            onQuickDownload={(book) => handleDownloadOnline(book, "")}
+            onQuickDownload={(book) => void handleDownloadOnline(book, "")}
             onOpenBook={handleOpenBook}
             onImportLocal={handleImportLocal}
             onOpenScraper={setScraperBook}
@@ -840,8 +1073,17 @@ export default function App() {
                   : item.id || "";
               if (!ref) return;
               await bridge.deleteHistoryItem(ref);
-              setHistoryItems((prev) =>
-                prev.filter((x) => x.id !== item.id || x.date !== item.date),
+              queryClient.setQueryData<HistoryResult>(
+                queryKeys.feed(acctKey, "history"),
+                (prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        items: (prev.items || []).filter(
+                          (x) => x.id !== item.id || x.date !== item.date,
+                        ),
+                      }
+                    : prev,
               );
             }}
             onClearFinishedTasks={async () => {
@@ -857,11 +1099,11 @@ export default function App() {
             onClose={() => setRightMode(null)}
             onSearchAuthor={(author) => {
               setQuery(author);
-              executeSearch(author, 1);
+              void executeSearch(author, 1);
             }}
-            onDownloadOnline={(book, after) => handleDownloadOnline(book, after)}
-            onSendLocalWeRead={(path) => handleSendLocalWeRead(path)}
-            onSendLocalKindle={(path) => handleSendLocalKindle(path)}
+            onDownloadOnline={(book, after) => void handleDownloadOnline(book, after)}
+            onSendLocalWeRead={(path) => void handleSendLocalWeRead(path)}
+            onSendLocalKindle={(path) => void handleSendLocalKindle(path)}
             onOpenBook={handleOpenBook}
             onOpenScraper={setScraperBook}
             onDeleteLocal={handleDeleteLocal}
@@ -918,7 +1160,12 @@ export default function App() {
           if (!bootstrap?.auth.logged_in) pendingRef.current = null;
         }}
         onUpdated={async (next) => {
+          if (!next.auth.logged_in) {
+            await clearUserScopedQueryCache(queryClient);
+            setActiveSearch(null);
+          }
           setBootstrap(next);
+          applyBootstrapSideState(next);
           notify(next.auth.logged_in ? "已登录" : "已退出");
           if (next.auth.logged_in) {
             await resumePendingAction(next);
@@ -931,7 +1178,10 @@ export default function App() {
         bootstrap={bootstrap}
         mirrorHealth={mirrorHealth}
         onClose={() => setMirrorModalOpen(false)}
-        onBootstrapChange={setBootstrap}
+        onBootstrapChange={(next) => {
+          setBootstrap(next);
+          applyBootstrapSideState(next);
+        }}
         onMirrorHealthChange={setMirrorHealth}
         onNotify={notify}
       />
@@ -967,16 +1217,10 @@ export default function App() {
         onClose={() => setSettingsModalOpen(false)}
         onBootstrapChange={(next) => {
           setBootstrap(next);
-          if (next.update_status) {
-            setUpdateStatus(next.update_status);
-          }
-          if (
-            next.settings?.color_scheme === "paper" ||
-            next.settings?.color_scheme === "graphite"
-          ) {
-            setColorScheme(next.settings.color_scheme);
-          }
-          refreshLocalLibrary();
+          applyBootstrapSideState(next);
+          void queryClient.invalidateQueries({
+            queryKey: ["localLibrary"],
+          });
         }}
         onUpdateStatusChange={setUpdateStatus}
         onNotify={notify}
@@ -987,7 +1231,14 @@ export default function App() {
         defaultNameLayout={bootstrap?.settings.name_layout || "title-author"}
         onClose={() => setScraperBook(null)}
         onApplied={(updated) => {
-          refreshLocalLibrary();
+          setLocalBooksCache((prev) => {
+            const oldPath = scraperBook?.path;
+            const filtered = prev.filter(
+              (x) => x.path !== updated.path && (!oldPath || x.path !== oldPath),
+            );
+            return [updated, ...filtered];
+          });
+          void refreshLocalLibrary();
           setRightMode({ kind: "local", book: updated });
           notify(`已更新《${updated.title}》`);
         }}

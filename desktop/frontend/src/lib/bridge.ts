@@ -147,6 +147,10 @@ export const bridge = {
   openExternalURL: (url: string) => rpc<void>("OpenExternalURL", url),
   openRegistrationPage: (preferredDomain = "") =>
     rpc<string>("OpenRegistrationPage", preferredDomain),
+
+  loadQueryCache: () => rpc<string>("LoadQueryCache"),
+  saveQueryCache: (raw: string) => rpc<void>("SaveQueryCache", raw),
+  clearQueryCache: () => rpc<void>("ClearQueryCache"),
 };
 
 export function formatBytes(bytes: number): string {
