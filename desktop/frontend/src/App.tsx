@@ -4,7 +4,20 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { bookRef, bridge, isWailsEnv, onEvent, uploadDroppedFiles } from "./lib/bridge";
+import {
+  bookRef,
+  bridge,
+  coverProxyUrl,
+  isWailsEnv,
+  localCoverUrl,
+  onEvent,
+  uploadDroppedFiles,
+} from "./lib/bridge";
+import {
+  CoverFlightOverlay,
+  type CoverFlightState,
+  measureCoverRect,
+} from "./components/CoverFlightOverlay";
 import {
   accountCacheKey,
   clearUserScopedQueryCache,
@@ -67,6 +80,39 @@ const EMPTY_SEARCH_PARAMS: SearchQueryKeyParams = {
   order: "popular",
 };
 
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+function coverMetaForMode(mode: RightPanelMode): {
+  coverKey: string;
+  coverSrc?: string;
+  title: string;
+  authors?: string[];
+} {
+  if (!mode) return { coverKey: "", title: "" };
+  if (mode.kind === "online") {
+    const ref = bookRef(mode.book);
+    return {
+      coverKey: ref ? `online:${ref}` : "",
+      coverSrc: coverProxyUrl(mode.book.cover, "zlib"),
+      title: mode.book.name,
+      authors: mode.book.authors,
+    };
+  }
+  return {
+    coverKey: `local:${mode.book.path}`,
+    coverSrc: mode.book.has_cover
+      ? localCoverUrl(mode.book.path, mode.book.mod_time)
+      : undefined,
+    title: mode.book.title,
+    authors: mode.book.authors,
+  };
+}
+
 export default function App() {
   const queryClient = useQueryClient();
   const initialCachedBootstrap =
@@ -102,6 +148,101 @@ export default function App() {
     () => initialCachedBootstrap?.tasks ?? [],
   );
   const [rightMode, setRightMode] = useState<RightPanelMode>(null);
+  const [coverFlight, setCoverFlight] = useState<CoverFlightState | null>(null);
+  const lastDrawerTriggerRef = useRef<HTMLElement | null>(null);
+  const flightSeqRef = useRef(0);
+  const flightElRef = useRef<HTMLDivElement | null>(null);
+
+  const handleCoverFlightComplete = useCallback((flightId: number) => {
+    setCoverFlight((cur) => (cur?.id === flightId ? null : cur));
+  }, []);
+
+  const openRightDrawer = useCallback(
+    (next: Exclude<RightPanelMode, null>, source: "pointer" | "keyboard" = "pointer") => {
+      if (!rightMode && typeof document !== "undefined") {
+        lastDrawerTriggerRef.current =
+          document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      }
+      const meta = coverMetaForMode(next);
+      if (!prefersReducedMotion() && meta.coverKey) {
+        let fromRect = null;
+        if (coverFlight?.coverKey === meta.coverKey && flightElRef.current) {
+          const r = flightElRef.current.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) {
+            fromRect = { left: r.left, top: r.top, width: r.width, height: r.height };
+          }
+        } else {
+          fromRect = measureCoverRect("data-shelf-cover", meta.coverKey);
+        }
+        if (fromRect) {
+          setCoverFlight({
+            id: ++flightSeqRef.current,
+            direction: "open",
+            coverKey: meta.coverKey,
+            coverSrc: meta.coverSrc,
+            title: meta.title,
+            authors: meta.authors,
+            fromRect,
+            duration: source === "keyboard" ? 0.2 : 0.28,
+          });
+        } else {
+          setCoverFlight(null);
+        }
+      } else {
+        setCoverFlight(null);
+      }
+      setRightMode(next);
+    },
+    [coverFlight?.coverKey, rightMode],
+  );
+
+  const closeRightDrawer = useCallback(
+    (source: "pointer" | "keyboard" = "pointer") => {
+      if (rightMode && !prefersReducedMotion()) {
+        const meta = coverMetaForMode(rightMode);
+        if (meta.coverKey) {
+          let fromRect = null;
+          if (coverFlight?.coverKey === meta.coverKey && flightElRef.current) {
+            const r = flightElRef.current.getBoundingClientRect();
+            if (r.width > 0 && r.height > 0) {
+              fromRect = { left: r.left, top: r.top, width: r.width, height: r.height };
+            }
+          } else {
+            fromRect = measureCoverRect("data-drawer-cover", meta.coverKey);
+          }
+          const toRect = measureCoverRect("data-shelf-cover", meta.coverKey);
+          if (fromRect && toRect) {
+            setCoverFlight({
+              id: ++flightSeqRef.current,
+              direction: "close",
+              coverKey: meta.coverKey,
+              coverSrc: meta.coverSrc,
+              title: meta.title,
+              authors: meta.authors,
+              fromRect,
+              toRect,
+              duration: source === "keyboard" ? 0.2 : 0.26,
+            });
+          } else {
+            setCoverFlight(null);
+          }
+        } else {
+          setCoverFlight(null);
+        }
+      } else {
+        setCoverFlight(null);
+      }
+      setRightMode(null);
+      const trigger = lastDrawerTriggerRef.current;
+      lastDrawerTriggerRef.current = null;
+      if (trigger && trigger.isConnected) {
+        requestAnimationFrame(() => {
+          trigger.focus({ preventScroll: true });
+        });
+      }
+    },
+    [coverFlight?.coverKey, rightMode],
+  );
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [mirrorModalOpen, setMirrorModalOpen] = useState(false);
@@ -741,7 +882,7 @@ export default function App() {
           return;
         }
         if (rightMode) {
-          setRightMode(null);
+          closeRightDrawer("keyboard");
         }
         return;
       }
@@ -782,7 +923,7 @@ export default function App() {
             : -1;
         const nextIdx =
           curIdx < 0 ? 0 : (curIdx + delta + list.length) % list.length;
-        setRightMode({ kind: "local", book: list[nextIdx] });
+        openRightDrawer({ kind: "local", book: list[nextIdx] }, "keyboard");
         return;
       }
 
@@ -812,7 +953,7 @@ export default function App() {
         : -1;
       const nextIdx =
         curIdx < 0 ? 0 : (curIdx + delta + onlineList.length) % onlineList.length;
-      setRightMode({ kind: "online", book: onlineList[nextIdx] });
+      openRightDrawer({ kind: "online", book: onlineList[nextIdx] }, "keyboard");
     };
 
     window.addEventListener("keydown", onKeyDown);
@@ -821,6 +962,7 @@ export default function App() {
     anyModalOpen,
     authModalOpen,
     bootstrap?.auth.logged_in,
+    closeRightDrawer,
     discoverFilter,
     favorites,
     handleOpenBook,
@@ -830,6 +972,7 @@ export default function App() {
     localBooks,
     mirrorModalOpen,
     navMode,
+    openRightDrawer,
     popular,
     recommended,
     rightMode,
@@ -964,6 +1107,7 @@ export default function App() {
       <LibrarySidebar
         navMode={navMode}
         onSelectNav={(nextNav) => {
+          setCoverFlight(null);
           setNavMode(nextNav);
           setRightMode(null);
         }}
@@ -1060,8 +1204,9 @@ export default function App() {
             isDraggingFiles={isDraggingFiles}
             selectedOnlineRef={selectedOnlineRef}
             selectedLocalPath={selectedLocalPath}
-            onSelectOnline={(book) => setRightMode({ kind: "online", book })}
-            onSelectLocal={(book) => setRightMode({ kind: "local", book })}
+            flyingCoverKey={coverFlight?.coverKey}
+            onSelectOnline={(book) => openRightDrawer({ kind: "online", book }, "pointer")}
+            onSelectLocal={(book) => openRightDrawer({ kind: "local", book }, "pointer")}
             onQuickDownload={(book) => void handleDownloadOnline(book, "")}
             onOpenBook={handleOpenBook}
             onImportLocal={handleImportLocal}
@@ -1094,9 +1239,10 @@ export default function App() {
 
           <RightPanel
             mode={rightMode}
+            hiddenCoverKey={coverFlight?.coverKey}
             localBooks={localBooks}
             tasks={tasks}
-            onClose={() => setRightMode(null)}
+            onClose={() => closeRightDrawer("pointer")}
             onSearchAuthor={(author) => {
               setQuery(author);
               void executeSearch(author, 1);
@@ -1110,6 +1256,12 @@ export default function App() {
           />
         </div>
       </div>
+
+      <CoverFlightOverlay
+        flight={coverFlight}
+        flightElRef={flightElRef}
+        onComplete={handleCoverFlightComplete}
+      />
 
       {/* Floating File Drop Indicator when dragging files outside Local Library view */}
       {isDraggingFiles && navMode !== "library" && (
@@ -1126,6 +1278,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => {
+            setCoverFlight(null);
             setRightMode(null);
             setNavMode("transfers");
           }}

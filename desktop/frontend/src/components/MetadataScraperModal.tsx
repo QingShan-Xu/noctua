@@ -318,7 +318,7 @@ export function MetadataScraperModal({
           </div>
         </form>
 
-        <div className="flex-1 space-y-3 overflow-y-auto p-6">
+        <div className="scroll-pane flex-1 space-y-3 py-6 pl-6 pr-4">
           {searching ? (
             <PageTurnLoader label="检索书目信息…" />
           ) : searchErr ? (

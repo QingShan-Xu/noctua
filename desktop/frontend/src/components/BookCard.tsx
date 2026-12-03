@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { motion } from "motion/react";
 import { Check, ExternalLink, Plus } from "lucide-react";
+import { COVER_FLIGHT_POINTER, DESKTOP_EASE } from "../lib/motion";
 import { AnimDownloadBookIcon, AnimQuillIcon } from "./AnimatedBookIcons";
 import { BookmarkRibbon, PlusBookplateIllustration } from "./BookMotion";
 import type { TransferTask } from "../types";
@@ -21,23 +23,36 @@ function paletteFor(title: string): string {
   return CLOTH_PALETTES[Math.abs(hash) % CLOTH_PALETTES.length];
 }
 
+const oddAspectCache = new Map<string, boolean>();
+
 interface BookCoverProps {
   src?: string;
   title: string;
   authors?: string[];
   className?: string;
+  eager?: boolean;
 }
 
-export function BookCover({ src, title, authors, className = "" }: BookCoverProps) {
+export function BookCover({
+  src,
+  title,
+  authors,
+  className = "",
+  eager = false,
+}: BookCoverProps) {
   const [failed, setFailed] = useState(false);
-  const [oddAspect, setOddAspect] = useState(false);
+  const [oddAspect, setOddAspect] = useState(() =>
+    src ? (oddAspectCache.get(src) ?? false) : false,
+  );
 
   useEffect(() => {
     setFailed(false);
-    setOddAspect(false);
+    setOddAspect(src ? (oddAspectCache.get(src) ?? false) : false);
   }, [src]);
 
   const showImage = Boolean(src) && !failed;
+  const imgLoading = eager ? "eager" : "lazy";
+  const imgDecoding = eager ? "sync" : "async";
 
   return (
     <div
@@ -50,12 +65,15 @@ export function BookCover({ src, title, authors, className = "" }: BookCoverProp
               src={src}
               alt=""
               aria-hidden="true"
+              loading={imgLoading}
+              decoding={imgDecoding}
               className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-35 blur-xl saturate-125"
             />
             <img
               src={src}
               alt={title}
-              loading="lazy"
+              loading={imgLoading}
+              decoding={imgDecoding}
               onError={() => setFailed(true)}
               className="relative z-10 max-h-[88%] max-w-[88%] rounded-[3px] object-contain shadow-md"
             />
@@ -64,12 +82,15 @@ export function BookCover({ src, title, authors, className = "" }: BookCoverProp
           <img
             src={src}
             alt={title}
-            loading="lazy"
+            loading={imgLoading}
+            decoding={imgDecoding}
             onLoad={(e) => {
               const img = e.currentTarget;
               if (img.naturalWidth > 0 && img.naturalHeight > 0) {
                 const ratio = img.naturalWidth / img.naturalHeight;
-                if (ratio > 0.85 || ratio < 0.52) {
+                const isOdd = ratio > 0.85 || ratio < 0.52;
+                if (src) oddAspectCache.set(src, isOdd);
+                if (isOdd) {
                   setOddAspect(true);
                 }
               }
@@ -94,6 +115,97 @@ export function BookCover({ src, title, authors, className = "" }: BookCoverProp
   );
 }
 
+interface BookFrostedDoorSlotProps {
+  src?: string;
+  title: string;
+  variant?: "card" | "row";
+  className?: string;
+}
+
+function BookFrostedDoorSlot({
+  src,
+  title,
+  variant = "card",
+  className = "",
+}: BookFrostedDoorSlotProps) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  const showImage = Boolean(src) && !failed;
+  const isCard = variant === "card";
+
+  return (
+    <div
+      data-frosted-door="true"
+      aria-hidden="true"
+      className={`book-frosted-door h-full w-full ${
+        isCard ? "rounded-[6px]" : "rounded-[4px]"
+      } ${className || "relative"}`}
+    >
+      {/* Under-glass diffused color ghost */}
+      {showImage ? (
+        <img
+          src={src}
+          alt=""
+          aria-hidden="true"
+          decoding="sync"
+          onError={() => setFailed(true)}
+          className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-55 blur-md saturate-125"
+        />
+      ) : (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 scale-110 bg-gradient-to-br opacity-50 blur-md ${paletteFor(
+            title,
+          )}`}
+        />
+      )}
+
+      {/* Translucent frosted glass pane */}
+      <div
+        aria-hidden="true"
+        className="book-frosted-door-pane pointer-events-none absolute inset-0"
+      />
+      {/* Vertical reeded/fluted glass texture */}
+      <div
+        aria-hidden="true"
+        className="book-frosted-door-fluting pointer-events-none absolute inset-0"
+      />
+      {/* Diagonal glass specular reflection */}
+      <div
+        aria-hidden="true"
+        className="book-frosted-door-sheen pointer-events-none absolute inset-0"
+      />
+
+      {/* Tactile door silhouette details */}
+      {isCard ? (
+        <>
+          <div
+            aria-hidden="true"
+            className="book-frosted-door-inset pointer-events-none absolute inset-[6px] rounded-[3px]"
+          />
+          <div
+            aria-hidden="true"
+            className="book-frosted-door-hinge pointer-events-none absolute inset-y-2.5 left-2 w-[2px] rounded-full"
+          />
+          <div
+            aria-hidden="true"
+            className="book-frosted-door-handle pointer-events-none absolute top-1/2 right-2 h-7 w-[3px] -translate-y-1/2 rounded-full"
+          />
+        </>
+      ) : (
+        <div
+          aria-hidden="true"
+          className="book-frosted-door-handle pointer-events-none absolute top-1/2 right-1 h-3.5 w-[2px] -translate-y-1/2 rounded-full"
+        />
+      )}
+    </div>
+  );
+}
+
 export interface InlineTaskProgress {
   status: TransferTask["status"];
   percent: number;
@@ -110,6 +222,11 @@ interface BookCardProps {
   inLibrary?: boolean;
   taskProgress?: InlineTaskProgress;
   staggerIndex?: number;
+  coverLayoutId?: string;
+  shelfCoverKey?: string;
+  isOpenedInDrawer?: boolean;
+  isCoverHidden?: boolean;
+  skipEntryAnimation?: boolean;
   onSelect: () => void;
   onDoubleClick?: () => void;
   onPrimaryAction?: () => void;
@@ -127,6 +244,11 @@ export function BookCard({
   inLibrary,
   taskProgress,
   staggerIndex,
+  coverLayoutId,
+  shelfCoverKey,
+  isOpenedInDrawer = false,
+  isCoverHidden = false,
+  skipEntryAnimation = false,
   onSelect,
   onDoubleClick,
   onPrimaryAction,
@@ -134,39 +256,74 @@ export function BookCard({
   primaryKind = "download",
 }: BookCardProps) {
   const staggerStyle =
-    staggerIndex !== undefined
+    !skipEntryAnimation && staggerIndex !== undefined
       ? { animationDelay: `${Math.min(staggerIndex * 25, 220)}ms` }
       : undefined;
 
   const isRunning =
     taskProgress?.status === "running" || taskProgress?.status === "queued";
+  const hideCover = isOpenedInDrawer || isCoverHidden;
 
   return (
     <div
       onClick={onSelect}
       onDoubleClick={onDoubleClick}
       style={staggerStyle}
-      className={`book-shelf-item group flex cursor-pointer flex-col rounded-xl p-2.5 transition-colors ${
+      className={`${
+        skipEntryAnimation ? "" : "book-shelf-item"
+      } group flex cursor-pointer flex-col rounded-xl p-2.5 transition-colors ${
         active
           ? "bg-[var(--bg-subtle)] ring-1 ring-[var(--border-strong)]"
           : "hover:bg-[var(--bg-subtle)]/75"
       }`}
     >
-      <div className="book-3d-wrap relative aspect-[5/7] w-full shrink-0">
+      <div
+        data-shelf-cover={shelfCoverKey || undefined}
+        className="book-3d-wrap relative aspect-[5/7] w-full shrink-0"
+      >
         {/* Inner right page stack revealed when cover gently opens */}
-        <div className="book-page-edge" />
+        {!hideCover && <div className="book-page-edge" />}
 
-        <div className="book-3d-cover absolute inset-0 overflow-hidden rounded-[6px]">
-          <BookCover
-            src={coverSrc}
-            title={title}
-            authors={authors}
-            className="h-full w-full"
-          />
+        <div
+          className={`book-3d-cover absolute inset-0 overflow-hidden rounded-[6px] ${
+            hideCover ? "!transform-none !transition-none" : ""
+          }`}
+        >
+          {coverLayoutId ? (
+            <motion.div
+              layoutId={coverLayoutId}
+              layout="position"
+              transition={COVER_FLIGHT_POINTER}
+              className="relative h-full w-full"
+            >
+              <BookCover
+                src={coverSrc}
+                title={title}
+                authors={authors}
+                className="h-full w-full"
+              />
+            </motion.div>
+          ) : (
+            <BookCover
+              src={coverSrc}
+              title={title}
+              authors={authors}
+              className="h-full w-full"
+            />
+          )}
 
-          {active && <BookmarkRibbon />}
+          {hideCover && (
+            <BookFrostedDoorSlot
+              src={coverSrc}
+              title={title}
+              variant="card"
+              className="absolute inset-0 z-10"
+            />
+          )}
 
-          {(badge || inLibrary) && (
+          {active && !hideCover && <BookmarkRibbon />}
+
+          {!hideCover && (badge || inLibrary) && (
             <div className="pointer-events-none absolute top-2 left-2 flex flex-wrap items-center gap-1">
               {badge && (
                 <span className="rounded-md bg-zinc-900/76 px-2 py-0.5 text-sm font-semibold text-stone-100 ring-1 ring-white/15 backdrop-blur-md">
@@ -196,6 +353,7 @@ export function BookCard({
               </span>
             </div>
           ) : (
+            !hideCover &&
             onPrimaryAction && (
               <button
                 type="button"
@@ -239,6 +397,7 @@ interface ImportBookCardProps {
   onImport: () => void;
   staggerIndex?: number;
   isDragging?: boolean;
+  skipEntryAnimation?: boolean;
 }
 
 /**
@@ -249,18 +408,27 @@ export function ImportBookCard({
   onImport,
   staggerIndex = 0,
   isDragging = false,
+  skipEntryAnimation = false,
 }: ImportBookCardProps) {
   return (
     <button
       type="button"
       data-file-drop-target="true"
       onClick={onImport}
-      style={{ animationDelay: `${Math.min(staggerIndex * 25, 220)}ms` }}
-      className={`book-shelf-item group flex cursor-pointer flex-col rounded-xl p-2.5 text-left transition-colors hover:bg-[var(--bg-subtle)]/75 ${
+      style={
+        skipEntryAnimation
+          ? undefined
+          : { animationDelay: `${Math.min(staggerIndex * 25, 220)}ms` }
+      }
+      className={`${skipEntryAnimation ? "" : "book-shelf-item"} group flex cursor-pointer flex-col rounded-xl p-2.5 text-left transition-colors hover:bg-[var(--bg-subtle)]/75 ${
         isDragging ? "ghost-book-welcoming bg-[var(--accent-soft)]" : ""
       }`}
     >
-      <div className="ghost-book-wrap relative aspect-[5/7] w-full shrink-0">
+      <motion.div
+        layoutId="local-import-book-slot"
+        transition={{ duration: 0.26, ease: DESKTOP_EASE }}
+        className="ghost-book-wrap relative aspect-[5/7] w-full shrink-0"
+      >
         {/* Back inner paper sheets that fan out smoothly on hover/drag */}
         <div className="ghost-book-sheet-2 pointer-events-none absolute top-1.5 right-0 bottom-1.5 left-3 rounded-r-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80" />
         <div className="ghost-book-sheet-1 pointer-events-none absolute top-1 right-0.5 bottom-1 left-2 rounded-r-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]" />
@@ -273,7 +441,7 @@ export function ImportBookCard({
           {/* Hand-drawn ex-libris bookplate '+' */}
           <PlusBookplateIllustration />
         </div>
-      </div>
+      </motion.div>
 
       <div className="mt-2.5 min-w-0">
         <div
@@ -310,7 +478,9 @@ export function ImportBookRow({
       }`}
     >
       <div className="flex min-w-0 items-center gap-3.5">
-        <div
+        <motion.div
+          layoutId="local-import-book-slot"
+          transition={{ duration: 0.26, ease: DESKTOP_EASE }}
           className={`relative flex h-16 w-11 shrink-0 items-center justify-center rounded-[4px] border border-dashed bg-[var(--bg-surface)] transition-colors group-hover:border-[var(--accent)] group-hover:text-[var(--accent)] ${
             isDragging
               ? "border-[var(--accent)] text-[var(--accent)]"
@@ -322,7 +492,7 @@ export function ImportBookRow({
               isDragging ? "rotate-90" : ""
             }`}
           />
-        </div>
+        </motion.div>
         <div className="min-w-0">
           <div className="truncate text-[15.5px] font-semibold text-[var(--text-primary)] transition-colors group-hover:text-[var(--accent)]">
             {isDragging ? "松手放入书架" : "添加电子书"}
@@ -344,6 +514,10 @@ interface BookRowProps {
   authors?: string[];
   active?: boolean;
   inLibrary?: boolean;
+  coverLayoutId?: string;
+  shelfCoverKey?: string;
+  isOpenedInDrawer?: boolean;
+  isCoverHidden?: boolean;
   onSelect: () => void;
   onDoubleClick?: () => void;
   action?: React.ReactNode;
@@ -357,10 +531,16 @@ export function BookRow({
   authors,
   active,
   inLibrary,
+  coverLayoutId,
+  shelfCoverKey,
+  isOpenedInDrawer = false,
+  isCoverHidden = false,
   onSelect,
   onDoubleClick,
   action,
 }: BookRowProps) {
+  const hideCover = isOpenedInDrawer || isCoverHidden;
+
   return (
     <div
       onClick={onSelect}
@@ -372,12 +552,42 @@ export function BookRow({
       }`}
     >
       <div className="flex min-w-0 flex-1 items-center gap-3.5">
-        <BookCover
-          src={coverSrc}
-          title={title}
-          authors={authors}
-          className="h-16 w-11 shrink-0 rounded-[4px]"
-        />
+        <div
+          data-shelf-cover={shelfCoverKey || undefined}
+          className="relative h-16 w-11 shrink-0 overflow-hidden rounded-[4px]"
+        >
+          {coverLayoutId ? (
+            <motion.div
+              layoutId={coverLayoutId}
+              layout="position"
+              transition={COVER_FLIGHT_POINTER}
+              className="h-full w-full"
+            >
+              <BookCover
+                src={coverSrc}
+                title={title}
+                authors={authors}
+                className="h-full w-full rounded-[4px]"
+              />
+            </motion.div>
+          ) : (
+            <BookCover
+              src={coverSrc}
+              title={title}
+              authors={authors}
+              className="h-full w-full rounded-[4px]"
+            />
+          )}
+
+          {hideCover && (
+            <BookFrostedDoorSlot
+              src={coverSrc}
+              title={title}
+              variant="row"
+              className="absolute inset-0 z-10"
+            />
+          )}
+        </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span

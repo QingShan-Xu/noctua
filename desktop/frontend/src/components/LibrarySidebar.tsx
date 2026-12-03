@@ -1,4 +1,6 @@
 import { Loader2, User } from "lucide-react";
+import { LayoutGroup, motion } from "motion/react";
+import { PILL_SPRING } from "../lib/motion";
 import type { BootstrapState, LocalBook } from "../types";
 import {
   AnimBookmarkIcon,
@@ -65,59 +67,61 @@ export function LibrarySidebar({
       </div>
 
       {/* Navigation Sections */}
-      <div className="flex-1 space-y-6 overflow-y-auto px-3 py-3">
-        {/* Online Catalog */}
-        <div>
-          <div className="mb-1.5 px-2.5 text-sm font-semibold text-[var(--text-muted)]">
-            在线书城
+      <LayoutGroup id="sidebar-nav">
+        <div className="scroll-pane flex-1 space-y-6 py-3 pl-3 pr-1">
+          {/* Online Catalog */}
+          <div>
+            <div className="mb-1.5 px-2.5 text-sm font-semibold text-[var(--text-muted)]">
+              在线书城
+            </div>
+            <nav className="space-y-0.5">
+              <SidebarNavItem
+                icon={<AnimCompassIcon className="h-4 w-4" />}
+                label="精选书架"
+                active={navMode === "discover"}
+                onClick={() => onSelectNav("discover")}
+              />
+              <SidebarNavItem
+                icon={<AnimBookmarkIcon className="h-4 w-4" />}
+                label="云端收藏"
+                count={favoritesCount > 0 ? favoritesCount : undefined}
+                active={navMode === "favorites"}
+                onClick={() => onSelectNav("favorites")}
+              />
+              <SidebarNavItem
+                icon={
+                  runningTaskCount > 0 ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
+                  ) : (
+                    <AnimDownloadBookIcon className="h-4 w-4" />
+                  )
+                }
+                label="传输列表"
+                count={runningTaskCount > 0 ? undefined : historyCount > 0 ? historyCount : undefined}
+                activeBadge={runningTaskCount > 0 ? `传输中 ${runningTaskCount}` : undefined}
+                active={navMode === "transfers"}
+                onClick={() => onSelectNav("transfers")}
+              />
+            </nav>
           </div>
-          <nav className="space-y-0.5">
-            <SidebarNavItem
-              icon={<AnimCompassIcon className="h-4 w-4" />}
-              label="精选书架"
-              active={navMode === "discover"}
-              onClick={() => onSelectNav("discover")}
-            />
-            <SidebarNavItem
-              icon={<AnimBookmarkIcon className="h-4 w-4" />}
-              label="云端收藏"
-              count={favoritesCount > 0 ? favoritesCount : undefined}
-              active={navMode === "favorites"}
-              onClick={() => onSelectNav("favorites")}
-            />
-            <SidebarNavItem
-              icon={
-                runningTaskCount > 0 ? (
-                  <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
-                ) : (
-                  <AnimDownloadBookIcon className="h-4 w-4" />
-                )
-              }
-              label="传输列表"
-              count={runningTaskCount > 0 ? undefined : historyCount > 0 ? historyCount : undefined}
-              activeBadge={runningTaskCount > 0 ? `传输中 ${runningTaskCount}` : undefined}
-              active={navMode === "transfers"}
-              onClick={() => onSelectNav("transfers")}
-            />
-          </nav>
-        </div>
 
-        {/* Local Library */}
-        <div>
-          <div className="mb-1.5 px-2.5 text-sm font-semibold text-[var(--text-muted)]">
-            本地书库
+          {/* Local Library */}
+          <div>
+            <div className="mb-1.5 px-2.5 text-sm font-semibold text-[var(--text-muted)]">
+              本地书库
+            </div>
+            <nav className="space-y-0.5">
+              <SidebarNavItem
+                icon={<AnimBookshelfIcon className="h-4 w-4" />}
+                label="全部藏书"
+                count={localBooks.length}
+                active={navMode === "library"}
+                onClick={() => onSelectNav("library")}
+              />
+            </nav>
           </div>
-          <nav className="space-y-0.5">
-            <SidebarNavItem
-              icon={<AnimBookshelfIcon className="h-4 w-4" />}
-              label="全部藏书"
-              count={localBooks.length}
-              active={navMode === "library"}
-              onClick={() => onSelectNav("library")}
-            />
-          </nav>
         </div>
-      </div>
+      </LayoutGroup>
 
       {/* Footer: Account + Theme & Settings */}
       <div className="space-y-2 border-t border-[var(--border-subtle)] p-3">
@@ -212,12 +216,20 @@ function SidebarNavItem({
     <button
       type="button"
       onClick={onClick}
-      className={`group flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[15px] font-medium transition-colors ${
+      className={`group relative z-10 flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[15px] font-medium transition-colors ${
         active
-          ? "bg-[var(--bg-surface)] font-semibold text-[var(--text-primary)] shadow-xs ring-1 ring-[var(--border-subtle)]"
+          ? "font-semibold text-[var(--text-primary)]"
           : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
       }`}
     >
+      {active && (
+        <motion.span
+          layoutId="sidebar-nav-pill"
+          transition={PILL_SPRING}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 -z-10 rounded-lg bg-[var(--bg-surface)] shadow-xs ring-1 ring-[var(--border-subtle)]"
+        />
+      )}
       <span className="flex min-w-0 items-center gap-2.5">
         <span className={active ? "text-[var(--accent)]" : "text-[var(--text-muted)]"}>{icon}</span>
         <span className="truncate">{label}</span>

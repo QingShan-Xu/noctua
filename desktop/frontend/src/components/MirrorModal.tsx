@@ -6,6 +6,7 @@ import {
   type CachedMirrorProbeState,
   queryKeys,
 } from "../lib/queryClient";
+import { SlidingSegmentedControl } from "./SlidingTabs";
 import type { BootstrapState, MirrorCheckResult, MirrorHealthStatus } from "../types";
 
 interface MirrorModalProps {
@@ -274,34 +275,21 @@ export function MirrorModal({
             </span>
           </div>
 
-          <div className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
-            <button
-              type="button"
-              onClick={() => handleModeChange("auto")}
-              className={`rounded-md px-3 py-1 text-sm font-semibold transition-colors ${
-                mirrorMode === "auto"
-                  ? "bg-[var(--cta-bg)] text-[var(--cta-fg)]"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              自动
-            </button>
-            <button
-              type="button"
-              onClick={() => handleModeChange("manual")}
-              className={`rounded-md px-3 py-1 text-sm font-semibold transition-colors ${
-                mirrorMode === "manual"
-                  ? "bg-[var(--cta-bg)] text-[var(--cta-fg)]"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              手动
-            </button>
-          </div>
+          <SlidingSegmentedControl
+            layoutId="mirror-mode-pill"
+            value={mirrorMode}
+            onChange={(m) => void handleModeChange(m)}
+            options={[
+              { id: "auto", label: "自动" },
+              { id: "manual", label: "手动" },
+            ]}
+            containerClassName="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
+            buttonClassName="rounded-md px-3 py-1 text-sm font-semibold transition-colors"
+          />
         </div>
 
         {/* Mirror List */}
-        <div className="flex-1 space-y-1.5 overflow-y-auto p-4">
+        <div className="scroll-pane flex-1 space-y-1.5 py-4 pl-4 pr-2">
           {displayMirrors.map((m) => {
             const isCurrent = activeDomain === m.domain;
             const isCustom = bootstrap?.user_mirrors?.includes(m.domain);

@@ -173,7 +173,7 @@ export function AppSettingsModal({
         role="dialog"
         aria-modal="true"
         aria-label="书库与外观设置"
-        className="modal-enter max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-7 shadow-2xl"
+        className="modal-enter scroll-pane max-h-[88vh] w-full max-w-lg rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-7 pl-7 pr-5 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
@@ -407,7 +407,7 @@ export function AppSettingsModal({
                 )}
 
                 {st.release_notes && (
-                  <div className="max-h-28 overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap text-[var(--text-secondary)]">
+                  <div className="scroll-pane max-h-28 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2 pl-3 pr-1 text-sm leading-relaxed whitespace-pre-wrap text-[var(--text-secondary)]">
                     {st.release_notes}
                   </div>
                 )}
