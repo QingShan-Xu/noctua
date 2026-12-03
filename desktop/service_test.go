@@ -1,8 +1,10 @@
 package main
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -14,7 +16,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -539,5 +543,101 @@ func TestRemoteMirrorSyncMergesWithoutPollutingPersonalMirrors(t *testing.T) {
 	}
 	if !slices.Contains(reloaded.RemoteMirrors, "https://fresh-zlib-2027.org") {
 		t.Fatalf("expected persisted RemoteMirrors in desktop.json, got %v", reloaded.RemoteMirrors)
+	}
+}
+
+func TestCrossPlatformSelfUpdateArchiveExtractors(t *testing.T) {
+	tmp := t.TempDir()
+
+	// 1. Windows .zip extraction
+	winZip := filepath.Join(tmp, "Noctua_0.2.0_windows_amd64.zip")
+	{
+		zf, err := os.Create(winZip)
+		if err != nil {
+			t.Fatal(err)
+		}
+		zw := zip.NewWriter(zf)
+		rw, _ := zw.Create("README.md")
+		_, _ = rw.Write([]byte("readme"))
+		ew, _ := zw.Create("Noctua.exe")
+		_, _ = ew.Write([]byte("MZ-NEW-WINDOWS-EXE"))
+		_ = zw.Close()
+		_ = zf.Close()
+	}
+	winOut := filepath.Join(tmp, "Noctua.exe.new")
+	if err := extractExecutableFromZip(winZip, winOut); err != nil {
+		t.Fatalf("extractExecutableFromZip: %v", err)
+	}
+	if got, _ := os.ReadFile(winOut); string(got) != "MZ-NEW-WINDOWS-EXE" {
+		t.Fatalf("unexpected extracted exe content: %q", string(got))
+	}
+
+	// 2. Linux .tar.gz extraction
+	linTgz := filepath.Join(tmp, "Noctua_0.2.0_linux_amd64.tar.gz")
+	{
+		tf, err := os.Create(linTgz)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gw := gzip.NewWriter(tf)
+		tw := tar.NewWriter(gw)
+		payload := []byte("ELF-NEW-LINUX-BIN")
+		_ = tw.WriteHeader(&tar.Header{
+			Name:     "./noctua",
+			Mode:     0o755,
+			Size:     int64(len(payload)),
+			Typeflag: tar.TypeReg,
+		})
+		_, _ = tw.Write(payload)
+		_ = tw.Close()
+		_ = gw.Close()
+		_ = tf.Close()
+	}
+	linOut := filepath.Join(tmp, "noctua.new")
+	if err := extractExecutableFromTarGz(linTgz, linOut); err != nil {
+		t.Fatalf("extractExecutableFromTarGz: %v", err)
+	}
+	if got, _ := os.ReadFile(linOut); string(got) != "ELF-NEW-LINUX-BIN" {
+		t.Fatalf("unexpected extracted linux binary: %q", string(got))
+	}
+
+	// 3. macOS .app bundle discovery & real UDZO .dmg silent extraction
+	appMacOS := filepath.Join(tmp, "Applications", "Noctua.app", "Contents", "MacOS")
+	if err := os.MkdirAll(appMacOS, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fakeExe := filepath.Join(appMacOS, "noctua")
+	_ = os.WriteFile(fakeExe, []byte("OLD-MAC-BIN"), 0o755)
+	bundle, ok := findMacOSAppBundle(fakeExe)
+	if !ok || bundle != filepath.Join(tmp, "Applications", "Noctua.app") {
+		t.Fatalf("findMacOSAppBundle got (%q, %v)", bundle, ok)
+	}
+
+	if runtime.GOOS == "darwin" {
+		dmgSrc := filepath.Join(tmp, "dmg-src")
+		newAppBinDir := filepath.Join(dmgSrc, "Noctua.app", "Contents", "MacOS")
+		if err := os.MkdirAll(newAppBinDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(newAppBinDir, "noctua"), []byte("NEW-MAC-BIN-v0.2.0"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Symlink("/Applications", filepath.Join(dmgSrc, "Applications"))
+
+		dmgPath := filepath.Join(tmp, "Noctua_0.2.0_macos_universal.dmg")
+		if out, err := exec.Command("hdiutil", "create", "-volname", "NoctuaTest", "-srcfolder", dmgSrc, "-ov", "-format", "UDZO", dmgPath).CombinedOutput(); err != nil {
+			t.Fatalf("hdiutil create test dmg: %v (%s)", err, string(out))
+		}
+
+		stageDir := filepath.Join(tmp, "stage")
+		_ = os.MkdirAll(stageDir, 0o755)
+		stagedApp, err := stageMacOSAppFromArchive(dmgPath, stageDir, "Noctua.app")
+		if err != nil {
+			t.Fatalf("stageMacOSAppFromArchive (.dmg): %v", err)
+		}
+		gotMac, err := os.ReadFile(filepath.Join(stagedApp, "Contents", "MacOS", "noctua"))
+		if err != nil || string(gotMac) != "NEW-MAC-BIN-v0.2.0" {
+			t.Fatalf("unexpected staged macOS binary: err=%v got=%q", err, string(gotMac))
+		}
 	}
 }

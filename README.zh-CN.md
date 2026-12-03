@@ -62,8 +62,7 @@ Noctua **不是一款看书软件**，而是背靠 **Z-Library** 的电子书资
 
 | 平台 | 系统要求 | 安装包 | 说明 |
 | --- | --- | --- | --- |
-| **macOS（推荐）** | macOS 12+（Apple Silicon &amp; Intel 通用） | [`Noctua_0.1.3_macos_universal.dmg`](https://github.com/QingShan-Xu/noctua/releases/latest) | 双击打开 `.dmg`，拖入「应用程序」即可 |
-| **macOS（便携版）** | macOS 12+（Apple Silicon &amp; Intel 通用） | [`Noctua_0.1.3_macos_universal.app.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | 解压后直接打开 `Noctua.app` |
+| **macOS** | macOS 12+（Apple Silicon &amp; Intel 通用） | [`Noctua_0.1.3_macos_universal.dmg`](https://github.com/QingShan-Xu/noctua/releases/latest) | 双击打开 `.dmg`，拖入「应用程序」即可 |
 | **Windows** | Windows 10/11（64 位 x64） | [`Noctua_0.1.3_windows_amd64.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | 解压后运行 `Noctua.exe` |
 | **Linux** | 64 位 x86_64 | [`Noctua_0.1.3_linux_amd64.tar.gz`](https://github.com/QingShan-Xu/noctua/releases/latest) | 需安装 `libgtk-3-0` 与 `libwebkit2gtk-4.1-0` |
 

@@ -54,6 +54,8 @@ type DesktopService struct {
 	updateAPIURL              string
 	updateVersionOverride     string
 	updateDownloadDirOverride string
+	updateExecPathOverride    string
+	updateQuitOverride        func()
 	mirrorSyncStop            context.CancelFunc
 	remoteMirrorURLs          []string
 }

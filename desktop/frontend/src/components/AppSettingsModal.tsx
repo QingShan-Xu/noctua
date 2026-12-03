@@ -59,7 +59,8 @@ export function AppSettingsModal({
   const currentVersion = st?.current_version || bootstrap?.app_version || "v0.1.0";
   const releaseURL = st?.release_url || DEFAULT_RELEASES_URL;
   const isBusyChecking = checkingUpdate || st?.state === "checking";
-  const isDownloading = st?.state === "downloading" || st?.state === "verifying";
+  const isDownloading =
+    st?.state === "downloading" || st?.state === "verifying" || st?.state === "installing";
 
   const openExternal = async (url: string) => {
     if (!url) return;
@@ -94,7 +95,7 @@ export function AppSettingsModal({
   const handleDownloadUpdate = async () => {
     setStartingDownload(true);
     try {
-      const next = await bridge.downloadAndPrepareUpdate();
+      const next = await bridge.downloadAndInstallUpdate();
       onUpdateStatusChange(next);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : String(err), true);
@@ -115,8 +116,12 @@ export function AppSettingsModal({
 
   const handleInstallUpdate = async () => {
     try {
-      await bridge.installDownloadedUpdate();
-      onNotify("已打开安装包，请按系统提示完成覆盖安装");
+      const mode = await bridge.installDownloadedUpdate();
+      if (mode === "restarting") {
+        onNotify("正在自动替换新版本并重启…");
+      } else {
+        onNotify("当前目录无直接写入权限，已为你打开安装包完成覆盖");
+      }
     } catch (err) {
       onNotify(err instanceof Error ? err.message : String(err), true);
     }
@@ -297,15 +302,19 @@ export function AppSettingsModal({
                 <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
                 <span>正在检测 GitHub 最新版本…</span>
               </div>
-            ) : st?.state === "downloading" || st?.state === "verifying" ? (
+            ) : st?.state === "downloading" ||
+              st?.state === "verifying" ||
+              st?.state === "installing" ? (
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
                     <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--accent)]" />
                     <span className="truncate">
-                      {st.state === "verifying"
-                        ? "正在校验 SHA-256 完整性…"
-                        : `正在下载 ${st.asset_name || st.latest_version}`}
+                      {st.state === "installing"
+                        ? "SHA-256 校验通过，正在自动替换新版本并重启…"
+                        : st.state === "verifying"
+                          ? "正在校验 SHA-256 完整性…"
+                          : `正在下载 ${st.asset_name || st.latest_version}`}
                     </span>
                   </div>
                   <span className="shrink-0 text-sm font-semibold tabular-nums text-[var(--accent)]">
@@ -324,13 +333,15 @@ export function AppSettingsModal({
                       ? `${formatBytes(st.downloaded || 0)} / ${formatBytes(st.total)}`
                       : formatBytes(st.downloaded || 0)}
                   </span>
-                  <button
-                    type="button"
-                    onClick={handleCancelDownload}
-                    className="font-semibold text-[var(--text-secondary)] hover:text-rose-500"
-                  >
-                    取消下载
-                  </button>
+                  {st.state !== "installing" && (
+                    <button
+                      type="button"
+                      onClick={handleCancelDownload}
+                      className="font-semibold text-[var(--text-secondary)] hover:text-rose-500"
+                    >
+                      取消下载
+                    </button>
+                  )}
                 </div>
               </div>
             ) : st?.state === "ready" ? (
@@ -347,6 +358,11 @@ export function AppSettingsModal({
                         {st.asset_name}
                       </div>
                     )}
+                    {st.error && (
+                      <div className="mt-1 text-sm font-medium text-rose-600 dark:text-rose-400">
+                        {st.error}
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -355,8 +371,8 @@ export function AppSettingsModal({
                     onClick={handleInstallUpdate}
                     className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--cta-bg)] px-3.5 text-sm font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)]"
                   >
-                    <ExternalLink className="h-4 w-4" />
-                    打开安装包
+                    <RefreshCw className="h-4 w-4" />
+                    立即更新并重启
                   </button>
                   <button
                     type="button"
@@ -415,7 +431,7 @@ export function AppSettingsModal({
                       ) : (
                         <Download className="h-4 w-4" />
                       )}
-                      下载并校验更新
+                      立即更新并重启
                     </button>
                   )}
                   <button

@@ -1,7 +1,10 @@
 package main
 
 import (
+	"archive/tar"
+	"archive/zip"
 	"bufio"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -15,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -255,8 +259,8 @@ func (s *DesktopService) checkForUpdate(ctx context.Context, goos, goarch string
 	cur := s.resolveCurrentVersion()
 
 	prev := s.getUpdateStatus()
-	// Avoid interrupting an active download or overwriting an already-ready verified installer for the same version.
-	if prev.State == "downloading" || prev.State == "verifying" {
+	// Avoid interrupting an active download or install.
+	if prev.State == "downloading" || prev.State == "verifying" || prev.State == "installing" {
 		return prev, nil
 	}
 
@@ -400,8 +404,30 @@ func (s *DesktopService) updateDownloadDir() (string, error) {
 
 // DownloadAndPrepareUpdate downloads the platform installer in the background and verifies SHA-256.
 func (s *DesktopService) DownloadAndPrepareUpdate(ctx context.Context) (UpdateStatus, error) {
+	return s.startUpdateDownload(ctx, false)
+}
+
+// DownloadAndInstallUpdate downloads, verifies SHA-256, and automatically replaces & restarts Noctua in place.
+func (s *DesktopService) DownloadAndInstallUpdate(ctx context.Context) (UpdateStatus, error) {
 	st := s.getUpdateStatus()
-	if st.State == "downloading" || st.State == "verifying" {
+	if st.State == "ready" && strings.TrimSpace(st.FilePath) != "" {
+		if _, err := os.Stat(st.FilePath); err == nil {
+			go func() {
+				_, _ = s.InstallDownloadedUpdate()
+			}()
+			installing := st
+			installing.State = "installing"
+			installing.Error = ""
+			s.setUpdateStatus(installing, true)
+			return installing, nil
+		}
+	}
+	return s.startUpdateDownload(ctx, true)
+}
+
+func (s *DesktopService) startUpdateDownload(ctx context.Context, autoInstall bool) (UpdateStatus, error) {
+	st := s.getUpdateStatus()
+	if st.State == "downloading" || st.State == "verifying" || st.State == "installing" {
 		return st, nil
 	}
 	if st.AssetURL == "" || st.AssetName == "" {
@@ -435,7 +461,7 @@ func (s *DesktopService) DownloadAndPrepareUpdate(ctx context.Context) (UpdateSt
 	s.updateMu.Unlock()
 	s.emit("update:status", st)
 
-	go s.runUpdateDownload(dlCtx, st)
+	go s.runUpdateDownload(dlCtx, st, autoInstall)
 	return st, nil
 }
 
@@ -459,7 +485,7 @@ func (s *DesktopService) CancelUpdateDownload() UpdateStatus {
 	return st
 }
 
-func (s *DesktopService) runUpdateDownload(ctx context.Context, base UpdateStatus) {
+func (s *DesktopService) runUpdateDownload(ctx context.Context, base UpdateStatus, autoInstall bool) {
 	defer func() {
 		s.updateMu.Lock()
 		s.updateCancel = nil
@@ -649,22 +675,252 @@ func (s *DesktopService) runUpdateDownload(ctx context.Context, base UpdateStatu
 	ready.SHA256Verified = verified
 	ready.Error = ""
 	s.setUpdateStatus(ready, true)
+
+	if autoInstall {
+		if _, err := s.InstallDownloadedUpdate(); err != nil {
+			errSt := ready
+			errSt.State = "ready"
+			errSt.Error = err.Error()
+			s.setUpdateStatus(errSt, true)
+		}
+	}
 }
 
-// InstallDownloadedUpdate opens the verified downloaded installer (mounts .dmg on macOS or reveals archive).
-func (s *DesktopService) InstallDownloadedUpdate() error {
-	st := s.getUpdateStatus()
-	if st.State != "ready" || strings.TrimSpace(st.FilePath) == "" {
-		return errors.New("尚未下载完成或未通过校验")
+func (s *DesktopService) resolveExecutablePath() (string, error) {
+	s.updateMu.RLock()
+	override := strings.TrimSpace(s.updateExecPathOverride)
+	s.updateMu.RUnlock()
+	if override != "" {
+		return override, nil
 	}
-	abs, err := filepath.Abs(st.FilePath)
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	if resolved, evalErr := filepath.EvalSymlinks(exe); evalErr == nil && resolved != "" {
+		return resolved, nil
+	}
+	return exe, nil
+}
+
+func (s *DesktopService) scheduleQuitForUpdate() {
+	s.updateMu.RLock()
+	quitOverride := s.updateQuitOverride
+	s.updateMu.RUnlock()
+	if quitOverride != nil {
+		quitOverride()
+		return
+	}
+
+	time.AfterFunc(280*time.Millisecond, func() {
+		s.Close()
+		s.mu.RLock()
+		app := s.app
+		s.mu.RUnlock()
+		if app != nil {
+			go app.Quit()
+			time.Sleep(750 * time.Millisecond)
+		}
+		os.Exit(0)
+	})
+}
+
+func findMacOSAppBundle(exePath string) (string, bool) {
+	cur := filepath.Clean(exePath)
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return "", false
+		}
+		if strings.HasSuffix(strings.ToLower(cur), ".app") {
+			if _, err := os.Stat(filepath.Join(cur, "Contents", "MacOS")); err == nil {
+				return cur, true
+			}
+		}
+		cur = parent
+	}
+}
+
+func isDirWritable(dir string) bool {
+	f, err := os.CreateTemp(dir, ".noctua-perm-*")
+	if err != nil {
+		return false
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return true
+}
+
+func stageMacOSAppFromArchive(installerPath, stageDir, targetAppName string) (string, error) {
+	lower := strings.ToLower(installerPath)
+	stagedApp := filepath.Join(stageDir, targetAppName)
+
+	if strings.HasSuffix(lower, ".dmg") {
+		mountDir, err := os.MkdirTemp("", "noctua-dmg-*")
+		if err != nil {
+			return "", fmt.Errorf("创建临时挂载目录失败: %w", err)
+		}
+		defer os.RemoveAll(mountDir)
+
+		out, err := exec.Command(
+			"hdiutil", "attach", installerPath,
+			"-nobrowse", "-readonly", "-noverify", "-mountpoint", mountDir,
+		).CombinedOutput()
+		if err != nil {
+			return "", fmt.Errorf("静默挂载 DMG 失败: %v (%s)", err, strings.TrimSpace(string(out)))
+		}
+		detached := false
+		detachFn := func() {
+			if detached {
+				return
+			}
+			detached = true
+			if err := exec.Command("hdiutil", "detach", mountDir, "-quiet").Run(); err != nil {
+				_ = exec.Command("hdiutil", "detach", mountDir, "-force", "-quiet").Run()
+			}
+		}
+		defer detachFn()
+
+		entries, err := os.ReadDir(mountDir)
+		if err != nil {
+			return "", fmt.Errorf("读取 DMG 内容失败: %w", err)
+		}
+		var srcApp string
+		for _, entry := range entries {
+			if strings.HasSuffix(strings.ToLower(entry.Name()), ".app") && entry.IsDir() {
+				srcApp = filepath.Join(mountDir, entry.Name())
+				break
+			}
+		}
+		if srcApp == "" {
+			return "", errors.New("DMG 镜像中未找到 .app 应用程序")
+		}
+
+		if copyOut, copyErr := exec.Command("ditto", srcApp, stagedApp).CombinedOutput(); copyErr != nil {
+			return "", fmt.Errorf("提取新版本应用失败: %v (%s)", copyErr, strings.TrimSpace(string(copyOut)))
+		}
+		detachFn()
+	} else if strings.HasSuffix(lower, ".zip") {
+		unzipDir := filepath.Join(stageDir, "unzip")
+		if err := os.MkdirAll(unzipDir, 0o755); err != nil {
+			return "", err
+		}
+		if out, err := exec.Command("ditto", "-x", "-k", installerPath, unzipDir).CombinedOutput(); err != nil {
+			return "", fmt.Errorf("解压安装包失败: %v (%s)", err, strings.TrimSpace(string(out)))
+		}
+		entries, err := os.ReadDir(unzipDir)
+		if err != nil {
+			return "", err
+		}
+		var srcApp string
+		for _, entry := range entries {
+			if strings.HasSuffix(strings.ToLower(entry.Name()), ".app") && entry.IsDir() {
+				srcApp = filepath.Join(unzipDir, entry.Name())
+				break
+			}
+		}
+		if srcApp == "" {
+			return "", errors.New("压缩包中未找到 .app 应用程序")
+		}
+		if err := os.Rename(srcApp, stagedApp); err != nil {
+			return "", err
+		}
+		_ = os.RemoveAll(unzipDir)
+	} else {
+		return "", errors.New("不支持的 macOS 安装包格式")
+	}
+
+	_ = exec.Command("xattr", "-cr", stagedApp).Run()
+	macosBins, err := os.ReadDir(filepath.Join(stagedApp, "Contents", "MacOS"))
+	if err != nil || len(macosBins) == 0 {
+		return "", errors.New("提取的应用包结构不完整")
+	}
+	return stagedApp, nil
+}
+
+func extractExecutableFromZip(zipPath, destFile string) error {
+	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return err
 	}
-	if _, err := os.Stat(abs); err != nil {
-		return fmt.Errorf("安装包不存在: %w", err)
+	defer zr.Close()
+
+	var target *zip.File
+	for _, f := range zr.File {
+		if f.FileInfo().IsDir() {
+			continue
+		}
+		if strings.HasSuffix(strings.ToLower(f.Name), ".exe") {
+			target = f
+			break
+		}
+	}
+	if target == nil {
+		return errors.New("压缩包中未找到 .exe 可执行文件")
 	}
 
+	rc, err := target.Open()
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+
+	out, err := os.OpenFile(destFile, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, io.LimitReader(rc, maxInstallerBytes)); err != nil {
+		_ = out.Close()
+		_ = os.Remove(destFile)
+		return err
+	}
+	return out.Close()
+}
+
+func extractExecutableFromTarGz(tgzPath, destFile string) error {
+	f, err := os.Open(tgzPath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return err
+	}
+	defer gz.Close()
+
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if hdr.Typeflag != tar.TypeReg {
+			continue
+		}
+		base := strings.ToLower(filepath.Base(hdr.Name))
+		if base == "noctua" || (hdr.Mode&0o111 != 0 && !strings.HasSuffix(base, ".md") && base != "license") {
+			out, err := os.OpenFile(destFile, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+			if err != nil {
+				return err
+			}
+			if _, err := io.Copy(out, io.LimitReader(tr, maxInstallerBytes)); err != nil {
+				_ = out.Close()
+				_ = os.Remove(destFile)
+				return err
+			}
+			return out.Close()
+		}
+	}
+	return errors.New("压缩包中未找到可执行程序")
+}
+
+func openInstallerFallback(abs string) error {
 	switch runtime.GOOS {
 	case "darwin":
 		if strings.HasSuffix(strings.ToLower(abs), ".dmg") {
@@ -679,6 +935,246 @@ func (s *DesktopService) InstallDownloadedUpdate() error {
 	default:
 		return exec.Command("xdg-open", filepath.Dir(abs)).Start()
 	}
+}
+
+func (s *DesktopService) applyUpdateAndRestart(absInstaller string) (string, error) {
+	exePath, err := s.resolveExecutablePath()
+	if err != nil {
+		_ = openInstallerFallback(absInstaller)
+		return "opened_installer", nil
+	}
+
+	switch runtime.GOOS {
+	case "darwin":
+		bundlePath, ok := findMacOSAppBundle(exePath)
+		if !ok || strings.HasPrefix(bundlePath, "/Volumes/") || !isDirWritable(filepath.Dir(bundlePath)) {
+			if fbErr := openInstallerFallback(absInstaller); fbErr != nil {
+				return "", fbErr
+			}
+			return "opened_installer", nil
+		}
+
+		parentDir := filepath.Dir(bundlePath)
+		stageDir, err := os.MkdirTemp(parentDir, ".noctua-update-*")
+		if err != nil {
+			if fbErr := openInstallerFallback(absInstaller); fbErr != nil {
+				return "", fbErr
+			}
+			return "opened_installer", nil
+		}
+
+		stagedApp, err := stageMacOSAppFromArchive(absInstaller, stageDir, filepath.Base(bundlePath))
+		if err != nil {
+			_ = os.RemoveAll(stageDir)
+			return "", err
+		}
+
+		scriptFile, err := os.CreateTemp("", "noctua-macos-swap-*.sh")
+		if err != nil {
+			_ = os.RemoveAll(stageDir)
+			return "", err
+		}
+		scriptPath := scriptFile.Name()
+		const macSwapScript = `#!/bin/sh
+trap '' HUP INT TERM
+OLD_PID="$1"
+TARGET_APP="$2"
+STAGED_APP="$3"
+STAGE_DIR="$4"
+INSTALLER_FILE="$5"
+
+i=0
+while [ "$i" -lt 60 ] && kill -0 "$OLD_PID" 2>/dev/null; do
+  sleep 0.2
+  i=$((i + 1))
+done
+
+BACKUP_APP="${TARGET_APP}.old-$$"
+rm -rf "$BACKUP_APP"
+if mv "$TARGET_APP" "$BACKUP_APP"; then
+  if mv "$STAGED_APP" "$TARGET_APP"; then
+    rm -rf "$BACKUP_APP" "$STAGE_DIR" "$INSTALLER_FILE"
+    xattr -cr "$TARGET_APP" >/dev/null 2>&1 || true
+    open "$TARGET_APP"
+    rm -f "$0"
+    exit 0
+  else
+    mv "$BACKUP_APP" "$TARGET_APP"
+  fi
+fi
+rm -rf "$STAGE_DIR"
+open "$TARGET_APP"
+rm -f "$0"
+`
+		if _, err := scriptFile.WriteString(macSwapScript); err != nil {
+			_ = scriptFile.Close()
+			_ = os.Remove(scriptPath)
+			_ = os.RemoveAll(stageDir)
+			return "", err
+		}
+		_ = scriptFile.Close()
+		_ = os.Chmod(scriptPath, 0o700)
+
+		cmd := exec.Command("/bin/sh", scriptPath, strconv.Itoa(os.Getpid()), bundlePath, stagedApp, stageDir, absInstaller)
+		if err := cmd.Start(); err != nil {
+			_ = os.Remove(scriptPath)
+			_ = os.RemoveAll(stageDir)
+			return "", fmt.Errorf("启动更新替换进程失败: %w", err)
+		}
+		s.scheduleQuitForUpdate()
+		return "restarting", nil
+
+	case "windows":
+		lower := strings.ToLower(absInstaller)
+		parentDir := filepath.Dir(exePath)
+		if !strings.HasSuffix(lower, ".zip") || !isDirWritable(parentDir) {
+			if fbErr := openInstallerFallback(absInstaller); fbErr != nil {
+				return "", fbErr
+			}
+			return "opened_installer", nil
+		}
+
+		stagedExe := exePath + ".update-new"
+		if err := extractExecutableFromZip(absInstaller, stagedExe); err != nil {
+			return "", err
+		}
+
+		batFile, err := os.CreateTemp("", "noctua-win-swap-*.bat")
+		if err != nil {
+			_ = os.Remove(stagedExe)
+			return "", err
+		}
+		batPath := batFile.Name()
+		const winSwapBat = "@echo off\r\n" +
+			"set TARGET=%~1\r\n" +
+			"set STAGED=%~2\r\n" +
+			"set ARCHIVE=%~3\r\n" +
+			"for /L %%i in (1,1,25) do (\r\n" +
+			"  ping -n 2 127.0.0.1 >nul\r\n" +
+			"  move /Y \"%TARGET%\" \"%TARGET%.old\" >nul 2>&1 && goto :swapped\r\n" +
+			")\r\n" +
+			"del /F /Q \"%STAGED%\" >nul 2>&1\r\n" +
+			"goto :end\r\n" +
+			":swapped\r\n" +
+			"move /Y \"%STAGED%\" \"%TARGET%\" >nul 2>&1\r\n" +
+			"if errorlevel 1 move /Y \"%TARGET%.old\" \"%TARGET%\" >nul 2>&1\r\n" +
+			"del /F /Q \"%TARGET%.old\" >nul 2>&1\r\n" +
+			"del /F /Q \"%ARCHIVE%\" >nul 2>&1\r\n" +
+			"start \"\" \"%TARGET%\"\r\n" +
+			":end\r\n" +
+			"del \"%~f0\" >nul 2>&1\r\n"
+		if _, err := batFile.WriteString(winSwapBat); err != nil {
+			_ = batFile.Close()
+			_ = os.Remove(batPath)
+			_ = os.Remove(stagedExe)
+			return "", err
+		}
+		_ = batFile.Close()
+
+		cmd := exec.Command("cmd", "/c", "start", "/b", "", batPath, exePath, stagedExe, absInstaller)
+		if err := cmd.Start(); err != nil {
+			_ = os.Remove(batPath)
+			_ = os.Remove(stagedExe)
+			return "", fmt.Errorf("启动更新替换脚本失败: %w", err)
+		}
+		s.scheduleQuitForUpdate()
+		return "restarting", nil
+
+	default: // linux
+		lower := strings.ToLower(absInstaller)
+		parentDir := filepath.Dir(exePath)
+		if !(strings.HasSuffix(lower, ".tar.gz") || strings.HasSuffix(lower, ".tgz")) || !isDirWritable(parentDir) {
+			if fbErr := openInstallerFallback(absInstaller); fbErr != nil {
+				return "", fbErr
+			}
+			return "opened_installer", nil
+		}
+
+		stagedExe := filepath.Join(parentDir, ".noctua.update-new")
+		if err := extractExecutableFromTarGz(absInstaller, stagedExe); err != nil {
+			return "", err
+		}
+
+		scriptFile, err := os.CreateTemp("", "noctua-linux-swap-*.sh")
+		if err != nil {
+			_ = os.Remove(stagedExe)
+			return "", err
+		}
+		scriptPath := scriptFile.Name()
+		const linuxSwapScript = `#!/bin/sh
+trap '' HUP INT TERM
+OLD_PID="$1"
+TARGET_EXE="$2"
+STAGED_EXE="$3"
+INSTALLER_FILE="$4"
+
+i=0
+while [ "$i" -lt 50 ] && kill -0 "$OLD_PID" 2>/dev/null; do
+  sleep 0.2
+  i=$((i + 1))
+done
+
+if mv -f "$STAGED_EXE" "$TARGET_EXE"; then
+  chmod +x "$TARGET_EXE"
+  rm -f "$INSTALLER_FILE"
+fi
+"$TARGET_EXE" >/dev/null 2>&1 &
+rm -f "$0"
+`
+		if _, err := scriptFile.WriteString(linuxSwapScript); err != nil {
+			_ = scriptFile.Close()
+			_ = os.Remove(scriptPath)
+			_ = os.Remove(stagedExe)
+			return "", err
+		}
+		_ = scriptFile.Close()
+		_ = os.Chmod(scriptPath, 0o700)
+
+		cmd := exec.Command("/bin/sh", scriptPath, strconv.Itoa(os.Getpid()), exePath, stagedExe, absInstaller)
+		if err := cmd.Start(); err != nil {
+			_ = os.Remove(scriptPath)
+			_ = os.Remove(stagedExe)
+			return "", fmt.Errorf("启动更新替换进程失败: %w", err)
+		}
+		s.scheduleQuitForUpdate()
+		return "restarting", nil
+	}
+}
+
+// InstallDownloadedUpdate replaces the running application in place with the verified update and restarts it
+// (gracefully falling back to opening/revealing the installer if the install directory is read-only).
+func (s *DesktopService) InstallDownloadedUpdate() (string, error) {
+	st := s.getUpdateStatus()
+	if (st.State != "ready" && st.State != "installing") || strings.TrimSpace(st.FilePath) == "" {
+		return "", errors.New("尚未下载完成或未通过校验")
+	}
+	abs, err := filepath.Abs(st.FilePath)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(abs); err != nil {
+		return "", fmt.Errorf("安装包不存在: %w", err)
+	}
+
+	installing := st
+	installing.State = "installing"
+	installing.Error = ""
+	s.setUpdateStatus(installing, true)
+
+	mode, err := s.applyUpdateAndRestart(abs)
+	if err != nil {
+		revert := st
+		revert.State = "ready"
+		revert.Error = err.Error()
+		s.setUpdateStatus(revert, true)
+		return "", err
+	}
+	if mode == "opened_installer" {
+		revert := st
+		revert.State = "ready"
+		s.setUpdateStatus(revert, true)
+	}
+	return mode, nil
 }
 
 // RevealUpdateFile reveals the downloaded update archive in Finder / Explorer.

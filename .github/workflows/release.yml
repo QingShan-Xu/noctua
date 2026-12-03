@@ -60,7 +60,7 @@ jobs:
           go vet ./desktop/...
           go test -v ./desktop/...
 
-      - name: Build macOS Universal (.dmg & .app.zip)
+      - name: Build macOS Universal (.dmg)
         shell: bash
         env:
           VERSION: ${{ steps.meta.outputs.version }}
@@ -77,7 +77,6 @@ jobs:
         run: |
           mkdir -p build/release
           cp "build/bin/Noctua_${VERSION}_macos_universal.dmg" build/release/
-          cp "build/bin/Noctua_${VERSION}_macos_universal.app.zip" build/release/
 
           # Windows amd64 (pure-Go Wails v3 WebView2)
           mkdir -p build/win-stage
@@ -122,8 +121,7 @@ jobs:
           ### 安装包说明
           | 平台 | 文件 | 说明 |
           | --- | --- | --- |
-          | **macOS (Apple Silicon + Intel)** | `Noctua___VERSION___macos_universal.dmg` | 推荐：双击打开后拖入「应用程序」即可 |
-          | **macOS (便携压缩包)** | `Noctua___VERSION___macos_universal.app.zip` | 解压后直接运行 `Noctua.app` |
+          | **macOS (Apple Silicon + Intel)** | `Noctua___VERSION___macos_universal.dmg` | 双击打开后拖入「应用程序」即可（已安装旧版支持应用内一键原地更新重启） |
           | **Windows (x64)** | `Noctua___VERSION___windows_amd64.zip` | 解压后运行 `Noctua.exe`（需系统自带 WebView2） |
           | **Linux (x64)** | `Noctua___VERSION___linux_amd64.tar.gz` | 需系统已安装 `libgtk-3-0` 与 `libwebkit2gtk-4.1-0` |
           | **文件校验** | `SHA256SUMS.txt` | 各安装包 SHA-256 校验值 |

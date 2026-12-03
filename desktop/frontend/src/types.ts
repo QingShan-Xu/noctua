@@ -147,6 +147,7 @@ export interface UpdateStatus {
     | "up_to_date"
     | "downloading"
     | "verifying"
+    | "installing"
     | "ready"
     | "error";
   release_url?: string;

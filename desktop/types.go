@@ -42,7 +42,7 @@ type UpdateStatus struct {
 	LatestVersion  string  `json:"latest_version,omitempty"`
 	HasUpdate      bool    `json:"has_update"`
 	Ignored        bool    `json:"ignored"`
-	State          string  `json:"state"` // idle, checking, available, up_to_date, downloading, verifying, ready, error
+	State          string  `json:"state"` // idle, checking, available, up_to_date, downloading, verifying, installing, ready, error
 	ReleaseURL     string  `json:"release_url,omitempty"`
 	ReleaseNotes   string  `json:"release_notes,omitempty"`
 	PublishedAt    string  `json:"published_at,omitempty"`

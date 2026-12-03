@@ -138,8 +138,9 @@ export const bridge = {
 
   checkForUpdate: () => rpc<UpdateStatus>("CheckForUpdate"),
   downloadAndPrepareUpdate: () => rpc<UpdateStatus>("DownloadAndPrepareUpdate"),
+  downloadAndInstallUpdate: () => rpc<UpdateStatus>("DownloadAndInstallUpdate"),
   cancelUpdateDownload: () => rpc<UpdateStatus>("CancelUpdateDownload"),
-  installDownloadedUpdate: () => rpc<void>("InstallDownloadedUpdate"),
+  installDownloadedUpdate: () => rpc<string>("InstallDownloadedUpdate"),
   revealUpdateFile: () => rpc<void>("RevealUpdateFile"),
   ignoreUpdateVersion: (version: string) =>
     rpc<BootstrapState>("IgnoreUpdateVersion", version),

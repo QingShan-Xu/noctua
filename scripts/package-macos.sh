@@ -92,13 +92,9 @@ echo "==> Ad-hoc signing .app bundle..."
 codesign --force --deep --sign - "$APP_DIR"
 codesign --verify --verbose "$APP_DIR"
 
-ZIP_PATH="$BIN_DIR/${APP_NAME}_${VERSION}_macos_${ARCH}.app.zip"
 DMG_PATH="$BIN_DIR/${APP_NAME}_${VERSION}_macos_${ARCH}.dmg"
 DMG_STAGE="$BIN_DIR/.dmg-stage"
-
-echo "==> Packaging portable ZIP at $ZIP_PATH..."
-rm -f "$ZIP_PATH"
-ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$ZIP_PATH"
+rm -f "$BIN_DIR/${APP_NAME}_"*.app.zip
 
 echo "==> Packaging drag-to-Applications DMG at $DMG_PATH..."
 rm -rf "$DMG_STAGE" "$DMG_PATH"
@@ -114,7 +110,7 @@ hdiutil create \
 rm -rf "$DMG_STAGE"
 
 echo "==> Writing SHA256SUMS.txt..."
-(cd "$BIN_DIR" && shasum -a 256 "$(basename "$DMG_PATH")" "$(basename "$ZIP_PATH")" > SHA256SUMS.txt)
+(cd "$BIN_DIR" && shasum -a 256 "$(basename "$DMG_PATH")" > SHA256SUMS.txt)
 
 echo "==> Done:"
-ls -lh "$APP_DIR" "$DMG_PATH" "$ZIP_PATH" "$BIN_DIR/SHA256SUMS.txt"
+ls -lh "$APP_DIR" "$DMG_PATH" "$BIN_DIR/SHA256SUMS.txt"
