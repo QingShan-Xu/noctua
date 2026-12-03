@@ -58,14 +58,14 @@ Noctua **不是一款看书软件**，而是背靠 **Z-Library** 的电子书资
 
 ## 下载与安装
 
-前往 **[GitHub Releases](https://github.com/QingShan-Xu/noctua/releases/latest)** 下载最新版本（**`v0.1.1`**，内置自动检查更新）：
+前往 **[GitHub Releases](https://github.com/QingShan-Xu/noctua/releases/latest)** 下载最新版本（**`v0.1.2`**，内置自动检查更新）：
 
 | 平台 | 系统要求 | 安装包 | 说明 |
 | --- | --- | --- | --- |
-| **macOS（推荐）** | macOS 12+（Apple Silicon &amp; Intel 通用） | [`Noctua_0.1.1_macos_universal.dmg`](https://github.com/QingShan-Xu/noctua/releases/latest) | 双击打开 `.dmg`，拖入「应用程序」即可 |
-| **macOS（便携版）** | macOS 12+（Apple Silicon &amp; Intel 通用） | [`Noctua_0.1.1_macos_universal.app.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | 解压后直接打开 `Noctua.app` |
-| **Windows** | Windows 10/11（64 位 x64） | [`Noctua_0.1.1_windows_amd64.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | 解压后运行 `Noctua.exe` |
-| **Linux** | 64 位 x86_64 | [`Noctua_0.1.1_linux_amd64.tar.gz`](https://github.com/QingShan-Xu/noctua/releases/latest) | 需安装 `libgtk-3-0` 与 `libwebkit2gtk-4.1-0` |
+| **macOS（推荐）** | macOS 12+（Apple Silicon &amp; Intel 通用） | [`Noctua_0.1.2_macos_universal.dmg`](https://github.com/QingShan-Xu/noctua/releases/latest) | 双击打开 `.dmg`，拖入「应用程序」即可 |
+| **macOS（便携版）** | macOS 12+（Apple Silicon &amp; Intel 通用） | [`Noctua_0.1.2_macos_universal.app.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | 解压后直接打开 `Noctua.app` |
+| **Windows** | Windows 10/11（64 位 x64） | [`Noctua_0.1.2_windows_amd64.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | 解压后运行 `Noctua.exe` |
+| **Linux** | 64 位 x86_64 | [`Noctua_0.1.2_linux_amd64.tar.gz`](https://github.com/QingShan-Xu/noctua/releases/latest) | 需安装 `libgtk-3-0` 与 `libwebkit2gtk-4.1-0` |
 
 <details>
 <summary><strong>macOS 首次打开提示「无法验证开发者」或「已损坏」怎么办？（点此展开零基础傻瓜教程）</strong></summary>

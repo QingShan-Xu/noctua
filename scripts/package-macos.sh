@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="Noctua"
-VERSION="${VERSION:-0.1.1}"
+VERSION="${VERSION:-0.1.2}"
 ARCH="${ARCH:-universal}" # universal | arm64 | amd64
 SKIP_FRONTEND="${SKIP_FRONTEND:-0}"
 BIN_DIR="$ROOT_DIR/build/bin"
