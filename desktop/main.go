@@ -38,7 +38,7 @@ func main() {
 
 	app := application.New(application.Options{
 		Name:        "Noctua",
-		Description: "Noctua desktop client for e-book discovery, WeRead/Kindle transfer, and metadata management",
+		Description: "Z-Library desktop resource aggregator & transfer workbench for search, mirror probing, WeRead/Kindle sync, and e-book metadata management",
 		Services: []application.Service{
 			application.NewService(svc),
 		},

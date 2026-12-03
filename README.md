@@ -2,7 +2,14 @@
 
 <h1>Noctua</h1>
 
-<p><strong>轻量、优雅的原生跨平台电子书桌面客户端</strong><br />基于 Wails v3（Go + React 19 + TypeScript + Tailwind CSS v4）构建</p>
+<p>
+  <strong>背靠 Z-Library 的跨平台电子书资源聚合与多端传书桌面端</strong><br />
+  集书目检索、镜像线路自动测速、下载去重、元数据刮削与微信读书 / Kindle 一键推送于一体（非内置阅读器）
+</p>
+
+<p>
+  <sub>A native cross-platform Z-Library desktop aggregator &amp; transfer workbench for macOS, Windows, and Linux — search, mirror auto-probing, download management, metadata scraping, and Send to WeRead / Kindle.</sub>
+</p>
 
 <p>
   <a href="https://github.com/QingShan-Xu/noctua/releases/latest">
@@ -18,17 +25,18 @@
 </p>
 
 <p>
+  <a href="#产品定位">产品定位</a> ·
   <a href="#界面预览">界面预览</a> ·
-  <a href="#核心特性">核心特性</a> ·
+  <a href="#核心能力与使用场景">核心能力</a> ·
   <a href="#下载与安装">下载与安装</a> ·
   <a href="#本地开发与打包">本地开发与打包</a> ·
-  <a href="#免责声明与协议">免责声明与协议</a> ·
+  <a href="#免责声明与协议">免责声明</a> ·
   <a href="#致谢">致谢</a>
 </p>
 
 <br />
 
-<img src="docs/screenshots/shelf-light.png" alt="Noctua 精选书架（浅色纸感）" width="100%" />
+<img src="docs/screenshots/shelf-light.png" alt="Noctua Z-Library 桌面资源聚合精选书架（浅色纸感）" width="100%" />
 
 </div>
 
@@ -37,51 +45,64 @@
 
 ---
 
+## 产品定位
+
+**Noctua 不是一款内置看书界面的电子书阅读器，也不只是一个零散的下书脚本。**
+
+它是一款背靠 **Z-Library** 的**书目信息聚合与电子书资源整合工作台**，专为重度电子书检索与多端阅读用户打造，解决日常「找书难、换源烦、传书碎、书库乱」四个高频痛点：
+
+- **信息聚合与去重**：把 Z-Library 的「为你推荐」「热门排行」「云端收藏」「下载历史」与你的「本地藏书」整合在同一个桌面视图中，自动按书目与 ISBN 识别 **「已入库」**，避免重复下载白白消耗每日额度。
+- **线路稳定聚合**：后台常驻巡检当前 Z-Library 镜像延迟与可用性，支持自定义个人域名、代理设置以及一键「测速并应用」，自动切换至延迟最低的可用线路。
+- **下载到阅读端无缝衔接**：专注打通「检索 → 下载 → 元数据整理 → 推送阅读端」链路，支持一键直传 **微信读书（WeRead）** 与 **Kindle（Send to Kindle）**，或直接调用你喜欢的本地阅读器（如 Apple Books、Readest、Calibre 等）打开阅读。
+
+---
+
 ## 界面预览
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/shelf-dark.png" alt="深色墨感主题" width="100%" /><br />
-      <sub><strong>深色墨感主题</strong>：浅色纸感与深色墨感一键切换</sub>
+      <img src="docs/screenshots/shelf-dark.png" alt="Z-Library 桌面端深色墨感主题书架" width="100%" /><br />
+      <sub><strong>深色墨感主题</strong>：浅色纸感与深色墨感一键切换，统一 5:7 书封排版</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/book-detail-overlay.png" alt="右侧浮层书籍详情" width="100%" /><br />
-      <sub><strong>右侧浮层书籍详情</strong>：400px 浮层抽屉，底层 5 列书架零挤压</sub>
+      <img src="docs/screenshots/book-detail-overlay.png" alt="右侧浮层书籍详情与微信读书/Kindle一键推送" width="100%" /><br />
+      <sub><strong>右侧浮层书籍详情</strong>：400px 浮层抽屉，底层 5 列书架零挤压，直达下载与多端传书</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/transfers.png" alt="统一传输列表" width="100%" /><br />
-      <sub><strong>统一传输列表</strong>：实时传输队列与云端下载历史合二为一</sub>
+      <img src="docs/screenshots/transfers.png" alt="统一传输列表与云端下载历史" width="100%" /><br />
+      <sub><strong>统一传输列表</strong>：实时下载/传书队列与云端历史合二为一，自动标记「已入库」</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/mirror-probe.png" alt="线路与代理测速" width="100%" /><br />
-      <sub><strong>线路健康巡检与一键测速</strong>：每 30 秒后台巡检并支持自动择优</sub>
+      <img src="docs/screenshots/mirror-probe.png" alt="Z-Library 线路与代理自动测速切换" width="100%" /><br />
+      <sub><strong>线路巡检与一键测速</strong>：每 30 秒后台健康监测，支持自动择优与代理配置</sub>
     </td>
   </tr>
 </table>
 
 ---
 
-## 核心特性
+## 核心能力与使用场景
 
-- **精选书架与高效检索**
-  - 首页展示「为你推荐」与「热门排行」（默认各 20 本 + 继续加载），进入单板块后支持滚动自动加载。
-  - 统一 `5:7` 比例书封卡片排版，支持卡片 / 列表双视图切换、`⌘K` 全局检索、最近搜索记录及格式/语言/排序筛选。
-- **右侧浮层书籍详情**
-  - 点击任意书籍以 `400px` 浮层抽屉展示详情与元数据，底层多列书架保持原位不挤压、不重排。
-  - 支持点击左侧遮罩或 `Esc` 关闭，以及方向键 `←` / `→` 连续切换浏览相邻书籍。
-- **统一传输列表**
-  - 将实时下载/传书任务与云端下载历史整合为同一页面，支持 `全部 | 正在传输 | 下载历史` 分段视图与「清空已完成」。
-  - 自动匹配本地藏书并标记「已入库」，支持取消进行中的任务、一键打开阅读及在文件管理器中定位。
-- **微信读书与 Kindle 传书**
-  - 顶部栏聚合「传书」设备状态面板，支持微信读书扫码绑定上传与 Kindle SMTP 推送，未配置时按需引导并在绑定后自动续传。
-- **本地藏书与元数据匹配**
-  - 支持点击导入与文件直接拖入书库，按格式快速过滤，支持本地电子书封面预览与豆瓣等在线元数据刮削写回。
-- **后台线路健康巡检与代理**
-  - 后台服务每 30 秒定时检测当前活跃线路状态，右上角实时展示绿色延迟或红色不可用状态。
-  - 支持自定义个人域名、HTTP/SOCKS5 代理配置，以及一键「测速并应用」（自动模式优先切换至延迟最低的可用线路）。
+### 1. Z-Library 书目聚合与多维检索
+- **发现书架**：首页聚合「为你推荐」与「热门排行」（默认各展示 20 本并支持继续加载），切入单板块后支持滚动自动加载。
+- **高效搜书**：支持 `⌘K` 全局检索书名、作者与 ISBN，保留最近搜索记录，并按格式（EPUB / PDF / MOBI / AZW3 / TXT）、语言与热度/出版年份筛选，支持卡片与列表双视图。
+- **零重排详情抽屉**：点击书籍弹出 `400px` 右侧浮层详情，底层多列书架保持原位不挤压，支持 `←` / `→` 方向键快速翻阅相邻书目与 `Esc` 关闭。
+
+### 2. 统一传输管理与本地藏书整合
+- **传输列表合二为一**：实时下载/传书队列与云端下载历史统一在一个页面管理（`全部 | 正在传输 | 下载历史`），支持进度展示、取消任务、清空已完成、调用系统阅读器打开以及在文件管理器中定位。
+- **防重复消耗额度**：自动对照本地藏书库标注「已入库」，已下载的书籍可直接打开阅读。
+- **本地藏书与元数据刮削**：支持点击导入与直接拖拽本地 EPUB / PDF / MOBI / AZW3 入库，内置豆瓣等在线元数据与封面匹配写回，告别残缺书名与空白封面。
+
+### 3. 一键传微信读书 & 推送 Kindle
+- 顶部栏常驻「传书」设备状态面板，直观查看 **微信读书**（扫码绑定）与 **Kindle**（SMTP 邮件推送）配置状态。
+- 无论是在线检索到的新书，还是本地导入的电子书，均可一键下载并直传微信读书或推送至 Kindle；未绑定时按需弹出配置并在完成后自动续传。
+
+### 4. Z-Library 镜像线路自动巡检与代理
+- 后台服务每 30 秒自动检测当前活跃线路延迟，顶部状态徽标实时显示绿色延迟（如 `389 ms`）或红色「不可用」。
+- 在「线路与代理」中支持添加个人专属域名、配置 HTTP / SOCKS5 代理、一键「测速并应用」以及自动/手动切源模式。
 
 ---
 
