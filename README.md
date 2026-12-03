@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/logo.svg" alt="Noctua" width="84" height="84" />
+
 <h1>Noctua</h1>
 
 <p>

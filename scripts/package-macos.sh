@@ -44,6 +44,9 @@ rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp "$BIN_PATH" "$MACOS_DIR/noctua"
 chmod +x "$MACOS_DIR/noctua"
+if [ -f "$ROOT_DIR/desktop/assets/AppIcon.icns" ]; then
+  cp "$ROOT_DIR/desktop/assets/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
+fi
 
 printf 'APPL????' > "$CONTENTS_DIR/PkgInfo"
 
@@ -56,6 +59,8 @@ cat > "$CONTENTS_DIR/Info.plist" <<EOF
   <string>zh_CN</string>
   <key>CFBundleExecutable</key>
   <string>noctua</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
   <string>dev.qingshanxu.noctua</string>
   <key>CFBundleInfoDictionaryVersion</key>

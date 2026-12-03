@@ -3,7 +3,7 @@ import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { bridge } from "../lib/bridge";
 import type { BootstrapState, MirrorHealthStatus } from "../types";
 import { AnimGlobeOrbitIcon, AnimSunMoonIcon } from "./AnimatedBookIcons";
-import { BookMarkEmblem } from "./BookMotion";
+import { BookMarkEmblem, InteractiveLoginOwl, type LoginOwlPose } from "./BookMotion";
 
 interface LoginScreenProps {
   bootstrap: BootstrapState;
@@ -29,6 +29,7 @@ export function LoginScreen({
   const [password, setPassword] = useState("");
   const [showPwd, setShowPwd] = useState(false);
   const [rawCookies, setRawCookies] = useState("");
+  const [focusedField, setFocusedField] = useState<"email" | "secret" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -42,6 +43,18 @@ export function LoginScreen({
     : isUnhealthy
       ? "不可用"
       : `${effectiveHealth.latency_ms} ms`;
+
+  const owlPose: LoginOwlPose = busy
+    ? "submitting"
+    : focusedField === "secret"
+      ? mode === "password" && showPwd
+        ? "peeking"
+        : "shy"
+      : focusedField === "email"
+        ? "reading"
+        : "idle";
+
+  const emailGazeX = Math.min(1, Math.max(-1, (email.length / 26) * 2 - 1));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -103,23 +116,21 @@ export function LoginScreen({
         </div>
       </header>
 
-      {/* Centered Single-Focus Sign In */}
-      <main className="flex flex-1 flex-col items-center justify-center px-6 pb-10">
-        <div className="group flex items-center gap-2.5">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--cta-bg)] text-[var(--cta-fg)] shadow-xs">
-            <BookMarkEmblem spinning={probingMirror} className="h-5 w-5" />
+      {/* Centered Single-Focus Sign In with Perched Night-Owl Guardian */}
+      <main className="flex flex-1 flex-col items-center justify-center px-6 pb-8">
+        <InteractiveLoginOwl pose={owlPose} gazeX={emailGazeX} />
+
+        <div className="modal-enter w-full max-w-[404px] rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-8 pt-7 pb-8 shadow-sm select-text">
+          <div className="flex items-center justify-between gap-3">
+            <h1 className="font-editorial text-2xl font-bold text-[var(--text-primary)]">
+              {mode === "password" ? "登录 Noctua" : "使用 Cookie 登录"}
+            </h1>
+            <div className="group flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--cta-bg)] text-[var(--cta-fg)] shadow-xs">
+              <BookMarkEmblem spinning={probingMirror} className="h-5 w-5" />
+            </div>
           </div>
-          <span className="font-editorial text-2xl font-bold text-[var(--text-primary)]">
-            Noctua
-          </span>
-        </div>
 
-        <div className="modal-enter mt-6 w-full max-w-[400px] rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-8 shadow-sm select-text">
-          <h1 className="font-editorial text-2xl font-bold text-[var(--text-primary)]">
-            {mode === "password" ? "登录" : "使用 Cookie 登录"}
-          </h1>
-
-          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
             {mode === "password" ? (
               <>
                 <div>
@@ -131,6 +142,8 @@ export function LoginScreen({
                     required
                     autoFocus
                     value={email}
+                    onFocus={() => setFocusedField("email")}
+                    onBlur={() => setFocusedField((f) => (f === "email" ? null : f))}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="name@example.com"
                     className="h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 text-[15px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
@@ -146,6 +159,8 @@ export function LoginScreen({
                       type={showPwd ? "text" : "password"}
                       required
                       value={password}
+                      onFocus={() => setFocusedField("secret")}
+                      onBlur={() => setFocusedField((f) => (f === "secret" ? null : f))}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="••••••••"
                       className="h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] pr-11 pl-3.5 text-[15px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
@@ -153,6 +168,7 @@ export function LoginScreen({
                     <button
                       type="button"
                       aria-label={showPwd ? "隐藏密码" : "显示密码"}
+                      onMouseDown={(e) => e.preventDefault()}
                       onClick={() => setShowPwd((v) => !v)}
                       className="absolute top-1/2 right-3 -translate-y-1/2 p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     >
@@ -171,6 +187,8 @@ export function LoginScreen({
                   required
                   autoFocus
                   value={rawCookies}
+                  onFocus={() => setFocusedField("secret")}
+                  onBlur={() => setFocusedField((f) => (f === "secret" ? null : f))}
                   onChange={(e) => setRawCookies(e.target.value)}
                   placeholder="remix_userid=...; remix_userkey=..."
                   className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] p-3.5 text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
@@ -216,6 +234,7 @@ export function LoginScreen({
             type="button"
             onClick={() => {
               setMode((m) => (m === "password" ? "cookie" : "password"));
+              setFocusedField(null);
               setError("");
             }}
             className="flex h-11 w-full items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[15px] font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)]"

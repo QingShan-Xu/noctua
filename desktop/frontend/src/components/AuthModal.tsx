@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, Eye, EyeOff, Loader2, LogOut, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { bridge } from "../lib/bridge";
 import type { BootstrapState } from "../types";
+import { InteractiveLoginOwl, type LoginOwlPose } from "./BookMotion";
 
 interface AuthModalProps {
   open: boolean;
@@ -20,6 +21,7 @@ export function AuthModal({ open, bootstrap, onClose, onUpdated }: AuthModalProp
   const [password, setPassword] = useState("");
   const [showPwd, setShowPwd] = useState(false);
   const [rawCookies, setRawCookies] = useState("");
+  const [focusedField, setFocusedField] = useState<"email" | "secret" | null>(null);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
@@ -227,7 +229,24 @@ export function AuthModal({ open, bootstrap, onClose, onUpdated }: AuthModalProp
               </button>
             )}
 
-            <div className="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-[var(--bg-subtle)] p-1">
+            <div className="mt-2 flex justify-center">
+              <InteractiveLoginOwl
+                pose={
+                  (busy
+                    ? "submitting"
+                    : focusedField === "secret"
+                      ? mode === "password" && showPwd
+                        ? "peeking"
+                        : "shy"
+                      : focusedField === "email"
+                        ? "reading"
+                        : "idle") as LoginOwlPose
+                }
+                gazeX={Math.min(1, Math.max(-1, (email.length / 26) * 2 - 1))}
+              />
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-[var(--bg-subtle)] p-1">
               <button
                 type="button"
                 onClick={() => {
@@ -286,6 +305,8 @@ export function AuthModal({ open, bootstrap, onClose, onUpdated }: AuthModalProp
                       type="email"
                       required
                       value={email}
+                      onFocus={() => setFocusedField("email")}
+                      onBlur={() => setFocusedField((f) => (f === "email" ? null : f))}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="name@example.com"
                       className="h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 text-[15px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
@@ -300,12 +321,15 @@ export function AuthModal({ open, bootstrap, onClose, onUpdated }: AuthModalProp
                         type={showPwd ? "text" : "password"}
                         required
                         value={password}
+                        onFocus={() => setFocusedField("secret")}
+                        onBlur={() => setFocusedField((f) => (f === "secret" ? null : f))}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="••••••••"
                         className="h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] pr-11 pl-3.5 text-[15px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
                       />
                       <button
                         type="button"
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => setShowPwd((v) => !v)}
                         className="absolute top-1/2 right-3 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                       >
@@ -323,6 +347,8 @@ export function AuthModal({ open, bootstrap, onClose, onUpdated }: AuthModalProp
                     rows={4}
                     required
                     value={rawCookies}
+                    onFocus={() => setFocusedField("secret")}
+                    onBlur={() => setFocusedField((f) => (f === "secret" ? null : f))}
                     onChange={(e) => setRawCookies(e.target.value)}
                     placeholder="remix_userid=...; remix_userkey=..."
                     className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] p-3 text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
