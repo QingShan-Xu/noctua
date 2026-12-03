@@ -100,22 +100,23 @@
 - 顶部栏常驻「传书」设备状态面板，直观查看 **微信读书**（扫码绑定）与 **Kindle**（SMTP 邮件推送）配置状态。
 - 无论是在线检索到的新书，还是本地导入的电子书，均可一键下载并直传微信读书或推送至 Kindle；未绑定时按需弹出配置并在完成后自动续传。
 
-### 4. Z-Library 镜像线路自动巡检与代理
+### 4. Z-Library 镜像线路自动巡检、代理与应用内更新
 - 后台服务每 30 秒自动检测当前活跃线路延迟，顶部状态徽标实时显示绿色延迟（如 `389 ms`）或红色「不可用」。
 - 在「线路与代理」中支持添加个人专属域名、配置 HTTP / SOCKS5 代理、一键「测速并应用」以及自动/手动切源模式。
+- 内置 GitHub Releases 更新中心：支持启动自动检测与手动检查新版本、应用内下载对应平台安装包，并通过 `SHA256SUMS.txt` 强制校验完整性后一键打开安装。
 
 ---
 
 ## 下载与安装
 
-前往 **[GitHub Releases](https://github.com/QingShan-Xu/noctua/releases/latest)** 下载最新稳定版本（当前版本：**`v0.1.0`**）的预编译安装包：
+前往 **[GitHub Releases](https://github.com/QingShan-Xu/noctua/releases/latest)** 下载最新稳定版本（当前版本：**`v0.1.1`**）的预编译安装包：
 
 | 平台 | 系统要求 | 安装包文件 | 安装方式 |
 | --- | --- | --- | --- |
-| **macOS（推荐）** | macOS 12+（Apple Silicon & Intel 通用） | [`Noctua_0.1.0_macos_universal.dmg`](https://github.com/QingShan-Xu/noctua/releases/latest) | 双击打开 `.dmg`，将 `Noctua.app` 拖入「应用程序」 |
-| **macOS（便携版）** | macOS 12+（Apple Silicon & Intel 通用） | [`Noctua_0.1.0_macos_universal.app.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | 解压后直接运行 `Noctua.app` |
-| **Windows** | Windows 10/11（64 位 x64） | [`Noctua_0.1.0_windows_amd64.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | 解压后运行 `Noctua.exe`（需系统自带 WebView2） |
-| **Linux** | 64 位 x86_64 | [`Noctua_0.1.0_linux_amd64.tar.gz`](https://github.com/QingShan-Xu/noctua/releases/latest) | 解压运行 `noctua`（需安装 `libgtk-3-0` 与 `libwebkit2gtk-4.1-0`） |
+| **macOS（推荐）** | macOS 12+（Apple Silicon & Intel 通用） | [`Noctua_0.1.1_macos_universal.dmg`](https://github.com/QingShan-Xu/noctua/releases/latest) | 双击打开 `.dmg`，将 `Noctua.app` 拖入「应用程序」 |
+| **macOS（便携版）** | macOS 12+（Apple Silicon & Intel 通用） | [`Noctua_0.1.1_macos_universal.app.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | 解压后直接运行 `Noctua.app` |
+| **Windows** | Windows 10/11（64 位 x64） | [`Noctua_0.1.1_windows_amd64.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | 解压后运行 `Noctua.exe`（需系统自带 WebView2） |
+| **Linux** | 64 位 x86_64 | [`Noctua_0.1.1_linux_amd64.tar.gz`](https://github.com/QingShan-Xu/noctua/releases/latest) | 解压运行 `noctua`（需安装 `libgtk-3-0` 与 `libwebkit2gtk-4.1-0`） |
 | **SHA-256 校验** | 全平台 | [`SHA256SUMS.txt`](https://github.com/QingShan-Xu/noctua/releases/latest) | 使用 `shasum -a 256 -c SHA256SUMS.txt` 校验文件完整性 |
 
 > [!NOTE]

@@ -100,22 +100,23 @@ Built with **Wails v3 (Go + React 19 + TypeScript + Tailwind CSS v4)** and backe
 - Top-bar transfer status popover tracks both **WeRead** (QR code sign-in) and **Kindle** (SMTP Send-to-Kindle) configurations at a glance.
 - Download and forward online books—or push local library files—in one click. Missing device setups prompt on demand and resume the transfer automatically once configured.
 
-### 4. Background Mirror Probing & Proxy Support
+### 4. Background Mirror Probing, Proxy & In-App Updates
 - Live status pill in the top-right shows green latency (e.g. `389 ms`) when healthy and turns red if the active mirror goes offline.
 - Add personal Z-Library domains, configure HTTP/SOCKS5 proxies, and toggle between **Auto** (auto-applies the lowest-latency reachable mirror) and **Manual** selection.
+- Built-in GitHub Releases update checker automatically detects new versions, downloads the matching platform installer in-app, and verifies `SHA256SUMS.txt` integrity before opening.
 
 ---
 
 ## Download & Installation
 
-Download prebuilt installers from **[GitHub Releases](https://github.com/QingShan-Xu/noctua/releases/latest)** (latest version: **`v0.1.0`**):
+Download prebuilt installers from **[GitHub Releases](https://github.com/QingShan-Xu/noctua/releases/latest)** (latest version: **`v0.1.1`**):
 
 | Platform | Requirements | Installer Asset | How to Install |
 | --- | --- | --- | --- |
-| **macOS (Recommended)** | macOS 12+ (Apple Silicon & Intel Universal) | [`Noctua_0.1.0_macos_universal.dmg`](https://github.com/QingShan-Xu/noctua/releases/latest) | Open `.dmg` and drag `Noctua.app` into Applications |
-| **macOS (Portable)** | macOS 12+ (Apple Silicon & Intel Universal) | [`Noctua_0.1.0_macos_universal.app.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | Unzip and launch `Noctua.app` |
-| **Windows** | Windows 10/11 (64-bit x64) | [`Noctua_0.1.0_windows_amd64.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | Unzip and run `Noctua.exe` (uses built-in WebView2) |
-| **Linux** | 64-bit x86_64 | [`Noctua_0.1.0_linux_amd64.tar.gz`](https://github.com/QingShan-Xu/noctua/releases/latest) | Extract and run `noctua` (requires `libgtk-3-0` & `libwebkit2gtk-4.1-0`) |
+| **macOS (Recommended)** | macOS 12+ (Apple Silicon & Intel Universal) | [`Noctua_0.1.1_macos_universal.dmg`](https://github.com/QingShan-Xu/noctua/releases/latest) | Open `.dmg` and drag `Noctua.app` into Applications |
+| **macOS (Portable)** | macOS 12+ (Apple Silicon & Intel Universal) | [`Noctua_0.1.1_macos_universal.app.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | Unzip and launch `Noctua.app` |
+| **Windows** | Windows 10/11 (64-bit x64) | [`Noctua_0.1.1_windows_amd64.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | Unzip and run `Noctua.exe` (uses built-in WebView2) |
+| **Linux** | 64-bit x86_64 | [`Noctua_0.1.1_linux_amd64.tar.gz`](https://github.com/QingShan-Xu/noctua/releases/latest) | Extract and run `noctua` (requires `libgtk-3-0` & `libwebkit2gtk-4.1-0`) |
 | **Checksums** | All platforms | [`SHA256SUMS.txt`](https://github.com/QingShan-Xu/noctua/releases/latest) | Verify with `shasum -a 256 -c SHA256SUMS.txt` |
 
 > [!NOTE]
