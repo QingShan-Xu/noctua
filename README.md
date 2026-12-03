@@ -65,11 +65,33 @@ Get the latest prebuilt installer (**`v0.1.1`**, with built-in update checks) fr
 | **Windows** | Windows 10/11 (64-bit x64) | [`Noctua_0.1.1_windows_amd64.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | Unzip and run `Noctua.exe` |
 | **Linux** | 64-bit x86_64 | [`Noctua_0.1.1_linux_amd64.tar.gz`](https://github.com/QingShan-Xu/noctua/releases/latest) | Requires `libgtk-3-0` &amp; `libwebkit2gtk-4.1-0` |
 
-> [!NOTE]
-> **macOS First Launch**: If macOS says the app cannot be verified or is damaged, run this once in Terminal and reopen:
-> ```bash
-> xattr -cr /Applications/Noctua.app
-> ```
+<details>
+<summary><strong>macOS says &ldquo;cannot be verified&rdquo; or &ldquo;is damaged&rdquo; on first launch? (Click to expand beginner step-by-step guide)</strong></summary>
+
+<br />
+
+**1. Why does this happen?**  
+Noctua is a free open-source project and does not pay Apple's USD 99/year commercial developer certificate fee. Because of that, macOS automatically attaches a &ldquo;downloaded from the internet&rdquo; quarantine tag to the app and blocks it on first launch. **The file is not actually damaged or infected.**
+
+**2. Option A (No Terminal needed, System Settings click-through — try this first):**
+1. Open the `.dmg`, drag **Noctua** into the **Applications** folder, then double-click **Noctua** once.
+2. When the popup appears, click **Done** or **Cancel** (**do NOT click Move to Trash**).
+3. Click the Apple menu ** → System Settings → Privacy &amp; Security**, then scroll down to the **Security** section at the bottom.
+4. Click **Open Anyway** next to the message about Noctua, enter your Mac login password, and it will open normally.
+
+**3. Option B (If macOS says &ldquo;Noctua is damaged&rdquo; with no Open Anyway button, 1-minute copy &amp; paste):**
+1. Make sure **Noctua** has already been dragged into your **Applications** folder.
+2. Press **`Command (⌘) + Space`** on your keyboard to open Spotlight Search, type **`Terminal`**, and press **Return** to open a text window.
+3. Click the copy icon in the top-right corner of the box below, paste it into that Terminal window, and press **Return** (nothing printed afterward means it succeeded):
+   ```bash
+   xattr -cr /Applications/Noctua.app
+   ```
+4. Close the Terminal window and double-click **Noctua** in **Applications** to open it right away.
+
+**4. What does this do &amp; are there any side effects?**  
+This command **only removes the browser-download quarantine tag on `Noctua.app` itself** (telling your Mac: &ldquo;I trust this specific app&rdquo;). It **does NOT turn off macOS Gatekeeper, firewall, or any global system protection**, modifies no system files, and affects no other apps. Once unlocked, Noctua will open normally every time afterward.
+
+</details>
 
 ---
 
