@@ -3,6 +3,9 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="Noctua"
+VERSION="${VERSION:-0.1.0}"
+ARCH="${ARCH:-universal}" # universal | arm64 | amd64
+SKIP_FRONTEND="${SKIP_FRONTEND:-0}"
 BIN_DIR="$ROOT_DIR/build/bin"
 BIN_PATH="$BIN_DIR/noctua"
 APP_DIR="$BIN_DIR/${APP_NAME}.app"
@@ -10,12 +13,30 @@ CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
 
-echo "==> Building frontend production bundle..."
-(cd "$ROOT_DIR/desktop/frontend" && pnpm run build)
+if [ "$SKIP_FRONTEND" != "1" ]; then
+  echo "==> Building frontend production bundle..."
+  (cd "$ROOT_DIR/desktop/frontend" && pnpm run build)
+fi
 
-echo "==> Building Go Wails binary..."
 mkdir -p "$BIN_DIR"
-(cd "$ROOT_DIR" && go build -ldflags="-s -w" -o "$BIN_PATH" ./desktop)
+
+echo "==> Building Go Wails binary (ARCH=${ARCH}, VERSION=${VERSION})..."
+case "$ARCH" in
+  universal)
+    (cd "$ROOT_DIR" && CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -ldflags="-s -w" -o "$BIN_DIR/noctua-arm64" ./desktop)
+    (cd "$ROOT_DIR" && CGO_ENABLED=1 GOOS=darwin GOARCH=amd64 go build -ldflags="-s -w" -o "$BIN_DIR/noctua-amd64" ./desktop)
+    lipo -create -output "$BIN_PATH" "$BIN_DIR/noctua-arm64" "$BIN_DIR/noctua-amd64"
+    rm -f "$BIN_DIR/noctua-arm64" "$BIN_DIR/noctua-amd64"
+    lipo -info "$BIN_PATH"
+    ;;
+  arm64|amd64)
+    (cd "$ROOT_DIR" && CGO_ENABLED=1 GOOS=darwin GOARCH="$ARCH" go build -ldflags="-s -w" -o "$BIN_PATH" ./desktop)
+    ;;
+  *)
+    echo "Unsupported ARCH: $ARCH (expected universal, arm64, or amd64)" >&2
+    exit 1
+    ;;
+esac
 
 echo "==> Assembling macOS .app bundle at $APP_DIR..."
 rm -rf "$APP_DIR"
@@ -25,7 +46,7 @@ chmod +x "$MACOS_DIR/noctua"
 
 printf 'APPL????' > "$CONTENTS_DIR/PkgInfo"
 
-cat > "$CONTENTS_DIR/Info.plist" <<'EOF'
+cat > "$CONTENTS_DIR/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -39,15 +60,15 @@ cat > "$CONTENTS_DIR/Info.plist" <<'EOF'
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>Noctua</string>
+  <string>${APP_NAME}</string>
   <key>CFBundleDisplayName</key>
-  <string>Noctua</string>
+  <string>${APP_NAME}</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.1.0</string>
+  <string>${VERSION}</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>${VERSION}</string>
   <key>LSMinimumSystemVersion</key>
   <string>12.0</string>
   <key>NSHighResolutionCapable</key>
@@ -60,4 +81,29 @@ echo "==> Ad-hoc signing .app bundle..."
 codesign --force --deep --sign - "$APP_DIR"
 codesign --verify --verbose "$APP_DIR"
 
-echo "==> Done: $APP_DIR"
+ZIP_PATH="$BIN_DIR/${APP_NAME}_${VERSION}_macos_${ARCH}.app.zip"
+DMG_PATH="$BIN_DIR/${APP_NAME}_${VERSION}_macos_${ARCH}.dmg"
+DMG_STAGE="$BIN_DIR/.dmg-stage"
+
+echo "==> Packaging portable ZIP at $ZIP_PATH..."
+rm -f "$ZIP_PATH"
+ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$ZIP_PATH"
+
+echo "==> Packaging drag-to-Applications DMG at $DMG_PATH..."
+rm -rf "$DMG_STAGE" "$DMG_PATH"
+mkdir -p "$DMG_STAGE"
+cp -R "$APP_DIR" "$DMG_STAGE/"
+ln -s /Applications "$DMG_STAGE/Applications"
+hdiutil create \
+  -volname "${APP_NAME} ${VERSION}" \
+  -srcfolder "$DMG_STAGE" \
+  -ov \
+  -format UDZO \
+  "$DMG_PATH"
+rm -rf "$DMG_STAGE"
+
+echo "==> Writing SHA256SUMS.txt..."
+(cd "$BIN_DIR" && shasum -a 256 "$(basename "$DMG_PATH")" "$(basename "$ZIP_PATH")" > SHA256SUMS.txt)
+
+echo "==> Done:"
+ls -lh "$APP_DIR" "$DMG_PATH" "$ZIP_PATH" "$BIN_DIR/SHA256SUMS.txt"

@@ -1,0 +1,146 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install pnpm & build frontend
+        shell: bash
+        run: |
+          npm install -g pnpm@12
+          cd desktop/frontend
+          pnpm install --frozen-lockfile --allow-build=esbuild --allow-build=@tailwindcss/oxide
+          pnpm run build
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run Go vet & tests
+        shell: bash
+        run: |
+          go vet ./desktop/...
+          go test -v ./desktop/...
+
+      - name: Build macOS Universal (.dmg & .app.zip)
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          ARCH: universal
+          SKIP_FRONTEND: "1"
+        run: |
+          chmod +x scripts/package-macos.sh
+          ./scripts/package-macos.sh
+
+      - name: Build Windows amd64 (.zip) & Linux amd64 (.tar.gz)
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          mkdir -p build/release
+          cp "build/bin/Noctua_${VERSION}_macos_universal.dmg" build/release/
+          cp "build/bin/Noctua_${VERSION}_macos_universal.app.zip" build/release/
+
+          # Windows amd64 (pure-Go Wails v3 WebView2)
+          mkdir -p build/win-stage
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w -H windowsgui" -o build/win-stage/Noctua.exe ./desktop
+          cp README.md LICENSE build/win-stage/
+          (cd build/win-stage && zip -r "../release/Noctua_${VERSION}_windows_amd64.zip" .)
+
+          # Linux amd64 (Wails v3 purego GTK3/WebKit2GTK 4.1)
+          mkdir -p build/linux-stage
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags purego -ldflags="-s -w" -o build/linux-stage/noctua ./desktop
+          chmod +x build/linux-stage/noctua
+          cp README.md LICENSE build/linux-stage/
+          tar -czf "build/release/Noctua_${VERSION}_linux_amd64.tar.gz" -C build/linux-stage .
+
+          # Unified SHA-256 checksums
+          (cd build/release && shasum -a 256 Noctua_* > SHA256SUMS.txt)
+          ls -lh build/release/
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          cat > build/release/NOTES.md <<'EOF'
+          ## Noctua __TAG__
+
+          ### 版本亮点
+          - **精选书架**：首页展示「为你推荐」与「热门排行」（默认各 20 本 + 继续加载），单板块支持滚动自动加载，统一 `5:7` 书封卡片排版与卡片/列表双视图切换。
+          - **右侧浮层详情抽屉**：点击书籍以 `400px` 浮层抽屉展示详情，底层多列书架零挤压、零重排，支持 `←` / `→` 键盘切书与 `Esc` 收起。
+          - **统一传输列表**：实时传输队列与云端下载历史合二为一（支持 `全部 | 正在传输 | 下载历史` 筛选），自动标注「已入库」并提供打开阅读与文件定位。
+          - **多端传书集成**：右上角聚合微信读书扫码传书与 Kindle SMTP 推送状态，未配置时按需引导并在绑定后自动续传。
+          - **后台线路健康巡检**：每 30 秒后台自动检测活跃线路延迟（顶部绿/红状态徽标实时同步），支持一键「测速并应用」与自动择优模式。
+          - **浅色纸感 / 深色墨感双主题**：原生桌面端沉浸标题栏与拖拽入库体验。
+
+          ### 安装包说明
+          | 平台 | 文件 | 说明 |
+          | --- | --- | --- |
+          | **macOS (Apple Silicon + Intel)** | `Noctua___VERSION___macos_universal.dmg` | 推荐：双击打开后拖入「应用程序」即可 |
+          | **macOS (便携压缩包)** | `Noctua___VERSION___macos_universal.app.zip` | 解压后直接运行 `Noctua.app` |
+          | **Windows (x64)** | `Noctua___VERSION___windows_amd64.zip` | 解压后运行 `Noctua.exe`（需系统自带 WebView2） |
+          | **Linux (x64)** | `Noctua___VERSION___linux_amd64.tar.gz` | 需系统已安装 `libgtk-3-0` 与 `libwebkit2gtk-4.1-0` |
+          | **文件校验** | `SHA256SUMS.txt` | 各安装包 SHA-256 校验值 |
+
+          > [!NOTE]
+          > **macOS 首次打开提示**：当前构建采用本地 ad-hoc 签名，未经过 Apple 公证。如首次双击提示「无法验证开发者」或「已损坏」，请在终端执行：
+          > ```bash
+          > xattr -cr /Applications/Noctua.app
+          > ```
+          > 然后重新打开即可。
+
+          > [!WARNING]
+          > 本项目仅供个人学习、技术交流与研究参考，请勿用于任何非法传播及商业用途。
+          EOF
+          sed -i '' "s/__TAG__/${TAG}/g; s/__VERSION__/${VERSION}/g" build/release/NOTES.md
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" build/release/Noctua_* build/release/SHA256SUMS.txt --clobber
+            gh release edit "$TAG" --title "Noctua ${TAG}" --notes-file build/release/NOTES.md
+          else
+            gh release create "$TAG" \
+              build/release/Noctua_* \
+              build/release/SHA256SUMS.txt \
+              --title "Noctua ${TAG}" \
+              --notes-file build/release/NOTES.md
+          fi
