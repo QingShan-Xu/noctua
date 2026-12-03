@@ -24,6 +24,9 @@
     --cta-hover: #27272A;
     --accent: #2B59C3;
     --accent-soft: rgba(43, 89, 195, 0.1);
+    --cat-fur: #1D1E26;
+    --cat-outline: #14151A;
+    --cat-paw-rim: #484A5A;
   }
 
   [data-scheme="graphite"] {
@@ -43,8 +46,9 @@
     --cta-hover: #E4E4E7;
     --accent: #608AF5;
     --accent-soft: rgba(96, 138, 245, 0.16);
-    --owl-gleam: #F5B942;
-    --owl-iris: #608AF5;
+    --cat-fur: #171820;
+    --cat-outline: #DCDEE8;
+    --cat-paw-rim: #A8ACBE;
   }
 
   html {
@@ -680,7 +684,7 @@ button:hover .svg-globe-ring {
 }
 
 /* ============================================================================
- * Noctua Night-Owl Brand Mark & Interactive Login Guardian Animations
+ * Noctua Peeking Little Black Cat ("扒边小黑猫") Brand Mark & Login Guardian
  * ============================================================================ */
 
 @keyframes owl-blink-periodic {
@@ -702,38 +706,49 @@ button:hover .svg-globe-ring {
 }
 
 @keyframes owl-perk-hover {
-  0% { transform: translateY(0) rotate(0deg); }
-  40% { transform: translateY(-1px) rotate(-4deg); }
-  75% { transform: translateY(-0.5px) rotate(3deg); }
-  100% { transform: translateY(0) rotate(0deg); }
+  0% { transform: translateY(0); }
+  45% { transform: translateY(-1.6px); }
+  100% { transform: translateY(0); }
 }
 
 .owl-mark-head {
   transform-box: view-box;
-  transform-origin: 12px 14px;
+  transform-origin: 12px 17px;
 }
 
 .group:hover .owl-mark-head,
 button:hover .owl-mark-head {
-  animation: owl-perk-hover 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: owl-perk-hover 500ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .owl-mark-pupils-idle {
   transform-box: view-box;
-  transform-origin: 12px 11.2px;
+  transform-origin: 12px 13.6px;
   animation: owl-blink-periodic 4.6s ease-in-out infinite;
 }
 
 .owl-mark-pupils-scan {
   transform-box: view-box;
-  transform-origin: 12px 11.2px;
+  transform-origin: 12px 13.6px;
   animation: owl-scan-loop 0.9s ease-in-out infinite;
 }
 
 .owl-eyes-blink {
   transform-box: view-box;
-  transform-origin: 90px 62px;
+  transform-origin: 90px 74px;
   animation: owl-blink-periodic 4.4s ease-in-out infinite;
+}
+
+@keyframes cat-ear-flick {
+  0%, 88%, 100% { transform: rotate(0deg); }
+  92% { transform: rotate(6deg); }
+  96% { transform: rotate(-3deg); }
+}
+
+.cat-ear-twitch {
+  transform-box: fill-box;
+  transform-origin: bottom left;
+  animation: cat-ear-flick 5.2s ease-in-out infinite;
 }
 
 @keyframes owl-moon-sway {
@@ -772,24 +787,24 @@ button:hover .owl-mark-head {
 
 @keyframes owl-hoot-bounce {
   0% { transform: translateY(0) rotate(0deg) scale(1); }
-  30% { transform: translateY(-6px) rotate(-5deg) scale(1.04); }
-  65% { transform: translateY(-2px) rotate(4deg) scale(1.02); }
+  30% { transform: translateY(-6px) rotate(-4deg) scale(1.03); }
+  65% { transform: translateY(-2px) rotate(3deg) scale(1.01); }
   100% { transform: translateY(0) rotate(0deg) scale(1); }
 }
 
 @keyframes owl-submitting-bob {
   0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-3px); }
+  50% { transform: translateY(-3.5px); }
 }
 
 .owl-guardian-body {
   transform-box: view-box;
-  transform-origin: 90px 98px;
+  transform-origin: 90px 102px;
   transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .owl-pose-reading {
-  transform: rotate(-2.5deg) translateY(-1px);
+  transform: rotate(-2deg) translateY(-1.5px);
 }
 
 .owl-pose-submitting {
@@ -800,63 +815,63 @@ button:hover .owl-mark-head {
   animation: owl-hoot-bounce 500ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Articulated wings covering eyes when typing password / cookie */
-.owl-wing-left {
+/* Chubby black cat paws: rest on card lip in idle, slide up to cover eyes on password */
+.cat-paw-left {
   transform-box: view-box;
-  transform-origin: 58px 86px;
+  transform-origin: 62px 112px;
   transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.owl-wing-right {
+.cat-paw-right {
   transform-box: view-box;
-  transform-origin: 122px 86px;
+  transform-origin: 118px 112px;
   transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.owl-wing-left-cover {
-  transform: translate(20px, -25px) rotate(46deg);
+.cat-paw-left-cover {
+  transform: translate(2px, -35px) rotate(10deg);
 }
 
-.owl-wing-right-cover {
-  transform: translate(-20px, -25px) rotate(-46deg);
+.cat-paw-right-cover {
+  transform: translate(-2px, -35px) rotate(-10deg);
 }
 
-.owl-wing-right-peek {
-  transform: translate(-3px, -4px) rotate(-8deg);
+.cat-paw-right-peek {
+  transform: translate(0px, 0px) rotate(0deg);
 }
 
-@keyframes owl-wing-flutter-l {
-  0%, 100% { transform: rotate(0deg); }
-  50% { transform: rotate(18deg) translateY(-3px); }
+@keyframes cat-paw-tap-l {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
 }
 
-@keyframes owl-wing-flutter-r {
-  0%, 100% { transform: rotate(0deg); }
-  50% { transform: rotate(-18deg) translateY(-3px); }
+@keyframes cat-paw-tap-r {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
 }
 
-.owl-wing-left-flap {
-  animation: owl-wing-flutter-l 0.42s ease-in-out infinite;
+.cat-paw-left-tap {
+  animation: cat-paw-tap-l 0.42s ease-in-out infinite;
 }
 
-.owl-wing-right-flap {
-  animation: owl-wing-flutter-r 0.42s ease-in-out infinite;
+.cat-paw-right-tap {
+  animation: cat-paw-tap-r 0.42s ease-in-out 0.21s infinite;
 }
 
 @keyframes owl-reader-tilt {
-  0%, 100% { transform: rotate(-3deg); }
-  50% { transform: rotate(4deg) translateY(-1px); }
+  0%, 100% { transform: translateY(0) rotate(-2deg); }
+  50% { transform: translateY(-1.5px) rotate(2.5deg); }
 }
 
 .owl-reader-nod {
   transform-box: fill-box;
   transform-origin: bottom center;
-  animation: owl-reader-tilt 1.5s ease-in-out infinite;
+  animation: owl-reader-tilt 1.6s ease-in-out infinite;
 }
 
 @keyframes owl-sleep-breathe {
   0%, 100% { transform: scaleY(1); }
-  50% { transform: scaleY(1.04) translateY(-0.6px); }
+  50% { transform: scaleY(1.04) translateY(-0.5px); }
 }
 
 .owl-doze-breathe {

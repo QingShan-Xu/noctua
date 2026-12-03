@@ -1,91 +1,87 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
-  <defs>
-    <linearGradient id="nightSky" x1="16" y1="8" x2="112" y2="120" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#222B4C" />
-      <stop offset="55%" stop-color="#161C33" />
-      <stop offset="100%" stop-color="#0E1222" />
-    </linearGradient>
-    <linearGradient id="owlPlumage" x1="64" y1="30" x2="64" y2="96" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FAF8F3" />
-      <stop offset="100%" stop-color="#E6E1D5" />
-    </linearGradient>
-    <radialGradient id="amberGlow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#FDE68A" />
-      <stop offset="70%" stop-color="#F59E0B" />
-      <stop offset="100%" stop-color="#D97706" />
-    </radialGradient>
-  </defs>
+  <style>
+    :root {
+      --cat-ink: #14151B;
+      --paw-rim: #484B5E;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --cat-ink: #E2E4EE;
+        --paw-rim: #A8ACBF;
+      }
+    }
+  </style>
 
-  <!-- macOS Squircle Background -->
-  <rect x="6" y="6" width="116" height="116" rx="27" fill="url(#nightSky)" />
-  <rect
-    x="6.75"
-    y="6.75"
-    width="114.5"
-    height="114.5"
-    rx="26.25"
-    stroke="#FFFFFF"
-    stroke-opacity="0.14"
-    stroke-width="1.5"
-  />
-
-  <!-- Crescent Moon & Starlight -->
   <path
-    d="M93 20a10.5 10.5 0 1 0 10.5 14.8A8.6 8.6 0 0 1 93 20Z"
-    fill="#FBBF24"
-  />
-  <circle cx="29" cy="30" r="1.8" fill="#93C5FD" fill-opacity="0.85" />
-  <path
-    d="M38 19.5v4.6M35.7 21.8h4.6"
-    stroke="#FDE68A"
-    stroke-width="1.6"
-    stroke-linecap="round"
-  />
-
-  <!-- Owl Silhouette with Ear Tufts -->
-  <path
-    d="M37 92c-6.5-9.5-7.8-23.5-4.4-36.5L28.5 39l14 6.5c6.8-2.8 14.2-3.7 21.5-3.7s14.7.9 21.5 3.7l14-6.5-4.1 16.5C98.8 68.5 97.5 82.5 91 92H37Z"
-    fill="url(#owlPlumage)"
-  />
-
-  <!-- Slate Wing & Belly Shading -->
-  <path
-    d="M47 92c0-11 7.6-18.5 17-18.5S81 81 81 92H47Z"
-    fill="#CBD5E1"
-    fill-opacity="0.55"
-  />
-  <path
-    d="M57 82.5c2 1.6 5 1.6 7 0M64 82.5c2 1.6 5 1.6 7 0"
-    stroke="#64748B"
-    stroke-width="1.8"
-    stroke-linecap="round"
-  />
-
-  <!-- Owl Spectacle Rings -->
-  <circle cx="50.5" cy="61" r="11.5" fill="#161C33" />
-  <circle cx="77.5" cy="61" r="11.5" fill="#161C33" />
-  <circle cx="50.5" cy="61" r="9.2" fill="url(#amberGlow)" />
-  <circle cx="77.5" cy="61" r="9.2" fill="url(#amberGlow)" />
-
-  <!-- Pupils & Moonlight Catchlights -->
-  <circle cx="50.5" cy="61" r="4.8" fill="#0F172A" />
-  <circle cx="77.5" cy="61" r="4.8" fill="#0F172A" />
-  <circle cx="48.5" cy="58.8" r="2" fill="#FFFFFF" />
-  <circle cx="75.5" cy="58.8" r="2" fill="#FFFFFF" />
-
-  <!-- Golden Diamond Beak -->
-  <path d="M64 65.5l-4.2 5.2L64 75.8l4.2-5.1-4.2-5.2Z" fill="#F59E0B" />
-
-  <!-- Open Book Perch at Bottom -->
-  <path
-    d="M25 101c11.5-5.2 26.5-4.2 39 3.5 12.5-7.7 27.5-8.7 39-3.5v-8.2c-11.5-4.8-26.5-3.8-39 3.6-12.5-7.4-27.5-8.4-39-3.6v8.2Z"
-    fill="#F8FAFC"
-  />
-  <path
-    d="M25 101c11.5-5.2 26.5-4.2 39 3.5 12.5-7.7 27.5-8.7 39-3.5"
-    stroke="#FBBF24"
-    stroke-width="2.4"
+    d="M23 99C14.5 80 16 44 24 21c2.6-5.8 12.5 4.2 21.5 14.5q18.5-4 37 0C91.5 25.2 101.4 15.2 104 21c8 23 9.5 59 1 78H23Z"
+    fill="#1B1C24"
+    stroke="var(--cat-ink)"
+    stroke-width="3.2"
     stroke-linecap="round"
     stroke-linejoin="round"
   />
+
+  <path
+    d="M27.5 38.5c-.6-6.8.2-11.8 1.9-12.2 2-.2 7.8 5.6 11.4 10.4l-13.3 1.8Z"
+    fill="#FDA4AF"
+    fill-opacity="0.8"
+  />
+  <path
+    d="M100.5 38.5c.6-6.8-.2-11.8-1.9-12.2-2-.2-7.8 5.6-11.4 10.4l13.3 1.8Z"
+    fill="#FDA4AF"
+    fill-opacity="0.8"
+  />
+
+  <path
+    d="M7.5 70q6 .5 11.5 2M9 78.5q5.5-.2 10.5-.7M120.5 70q-6 .5-11.5 2M119 78.5q-5.5-.2-10.5-.7"
+    stroke="var(--cat-ink)"
+    stroke-width="2.8"
+    stroke-linecap="round"
+  />
+
+  <ellipse cx="46" cy="68" rx="12.4" ry="11.8" fill="#FFFDF9" stroke="#14151B" stroke-width="2.2" />
+  <ellipse cx="82" cy="68" rx="12.4" ry="11.8" fill="#FFFDF9" stroke="#14151B" stroke-width="2.2" />
+
+  <circle cx="46.8" cy="68.4" r="8.5" fill="#121318" />
+  <path d="M41.4 72a5.9 5.9 0 0 0 10.8 0" stroke="#F5B942" stroke-width="2.3" stroke-linecap="round" opacity="0.88" />
+  <circle cx="49.9" cy="64.1" r="3.2" fill="#FFFFFF" />
+  <circle cx="43.1" cy="71.7" r="1.45" fill="#FFFFFF" />
+
+  <circle cx="81.2" cy="68.4" r="8.5" fill="#121318" />
+  <path d="M75.8 72a5.9 5.9 0 0 0 10.8 0" stroke="#F5B942" stroke-width="2.3" stroke-linecap="round" opacity="0.88" />
+  <circle cx="84.3" cy="64.1" r="3.2" fill="#FFFFFF" />
+  <circle cx="77.5" cy="71.7" r="1.45" fill="#FFFFFF" />
+
+  <ellipse cx="29" cy="78.2" rx="5" ry="2.6" fill="#FDA4AF" fill-opacity="0.42" />
+  <ellipse cx="99" cy="78.2" rx="5" ry="2.6" fill="#FDA4AF" fill-opacity="0.42" />
+  <ellipse cx="64" cy="77.6" rx="2.9" ry="2" fill="#FDA4AF" />
+  <path
+    d="M58.5 82.2q2.75 2.9 5.5 0 2.75 2.9 5.5 0"
+    stroke="#FDA4AF"
+    stroke-width="2.1"
+    stroke-linecap="round"
+  />
+
+  <path
+    d="M11 99h106"
+    stroke="var(--cat-ink)"
+    stroke-width="3.4"
+    stroke-linecap="round"
+  />
+
+  <path
+    d="M24 99.5c0-6.2 5.4-9.8 12.5-9.8S49 93.3 49 99.5c0 5-4.6 7.4-12.5 7.4S24 104.5 24 99.5Z"
+    fill="#1B1C24"
+    stroke="var(--paw-rim)"
+    stroke-width="2.3"
+  />
+  <path d="M32.5 99.5v5.6M40.5 99.5v5.6" stroke="var(--paw-rim)" stroke-width="1.8" stroke-linecap="round" />
+
+  <path
+    d="M79 99.5c0-6.2 5.4-9.8 12.5-9.8S104 93.3 104 99.5c0 5-4.6 7.4-12.5 7.4S79 104.5 79 99.5Z"
+    fill="#1B1C24"
+    stroke="var(--paw-rim)"
+    stroke-width="2.3"
+  />
+  <path d="M87.5 99.5v5.6M95.5 99.5v5.6" stroke="var(--paw-rim)" stroke-width="1.8" stroke-linecap="round" />
 </svg>

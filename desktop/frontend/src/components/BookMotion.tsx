@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 interface BookMarkEmblemProps {
   spinning?: boolean;
@@ -6,9 +6,9 @@ interface BookMarkEmblemProps {
 }
 
 /**
- * Noctua Night-Owl Brand Mark:
- * Perched owl silhouette atop an open-book cradle. Blinks calmly at rest,
- * perks its ear tufts on hover inside `.group`, and scans its eyes when `spinning`.
+ * Noctua Brand Mark — Peeking Little Black Cat ("扒边小黑猫"):
+ * Hand-drawn plump little black cat head peeking over a book ledge with two
+ * chubby paws and big, round, sparkling kitten eyes.
  */
 export function BookMarkEmblem({
   spinning = false,
@@ -18,30 +18,63 @@ export function BookMarkEmblem({
     <svg
       viewBox="0 0 24 24"
       fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      strokeLinecap="round"
-      strokeLinejoin="round"
       className={className}
       aria-hidden="true"
     >
-      {/* Owl head + ear tufts silhouette */}
-      <path
-        d="M5.2 15.8C4.1 13.8 4 11 4.9 8.8L3.8 4.3l4.3 2c2.5-.8 5.3-.8 7.8 0l4.3-2-1.1 4.5c.9 2.2.8 5-.3 7"
-        className="owl-mark-head"
-      />
-      {/* Left & right spectacle eye rings */}
-      <circle cx="8.9" cy="11.2" r="2.45" />
-      <circle cx="15.1" cy="11.2" r="2.45" />
-      {/* Blinking / scanning pupils */}
-      <g className={spinning ? "owl-mark-pupils-scan" : "owl-mark-pupils-idle"}>
-        <circle cx="8.9" cy="11.2" r="0.95" fill="var(--owl-gleam, currentColor)" stroke="none" />
-        <circle cx="15.1" cy="11.2" r="0.95" fill="var(--owl-gleam, currentColor)" stroke="none" />
+      <g className="owl-mark-head">
+        {/* Hand-drawn plump little black cat head peeking above the ledge */}
+        <path
+          d="M4.8 18.4C3.5 15 3.7 8.8 5 5.4 5.5 4.3 7.5 6.2 9.2 8.2q2.8-.7 5.6 0c1.7-2 3.7-3.9 4.2-2.8 1.3 3.4 1.5 9.6.2 13H4.8Z"
+          fill="var(--cat-fur)"
+          stroke="var(--cat-outline)"
+          strokeWidth={1.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {/* Warm coral inner-ear accents */}
+        <path d="M6.1 8.9 5.8 6.9l1.8 1.5Z" fill="#FCA5A5" fillOpacity={0.75} />
+        <path d="M17.9 8.9l.3-2-1.8 1.5Z" fill="#FCA5A5" fillOpacity={0.75} />
+
+        {/* Big adorable round cream-white eyes */}
+        <circle cx="9.1" cy="13.6" r="2.4" fill="#FFFDF8" />
+        <circle cx="14.9" cy="13.6" r="2.4" fill="#FFFDF8" />
+
+        {/* Blinking / scanning round pupils + bubble catchlights */}
+        <g className={spinning ? "owl-mark-pupils-scan" : "owl-mark-pupils-idle"}>
+          <circle cx="9.3" cy="13.7" r="1.5" fill="#14151A" />
+          <circle cx="14.7" cy="13.7" r="1.5" fill="#14151A" />
+          <circle cx="9.85" cy="13.05" r="0.6" fill="#FFFFFF" />
+          <circle cx="15.25" cy="13.05" r="0.6" fill="#FFFFFF" />
+        </g>
       </g>
-      {/* Diamond beak */}
-      <path d="M12 12.5l-1.1 1.4L12 15.2l1.1-1.3-1.1-1.4Z" fill="currentColor" stroke="none" />
-      {/* Open-book perch base */}
-      <path d="M3.2 19.2c2.8-1.4 6-1.2 8.8.6 2.8-1.8 6-2 8.8-.6" />
+
+      {/* Hand-drawn book/window ledge */}
+      <path
+        d="M2.6 18.4h18.8"
+        stroke="var(--cat-outline)"
+        strokeWidth={1.65}
+        strokeLinecap="round"
+      />
+
+      {/* Two chubby little black paws gripping the ledge */}
+      <ellipse
+        cx="6.7"
+        cy="18.6"
+        rx="2"
+        ry="1.3"
+        fill="var(--cat-fur)"
+        stroke="var(--cat-outline)"
+        strokeWidth={1.25}
+      />
+      <ellipse
+        cx="17.3"
+        cy="18.6"
+        rx="2"
+        ry="1.3"
+        fill="var(--cat-fur)"
+        stroke="var(--cat-outline)"
+        strokeWidth={1.25}
+      />
     </svg>
   );
 }
@@ -55,25 +88,26 @@ interface InteractiveLoginOwlProps {
 }
 
 /**
- * Interactive Night-Owl Guardian perched atop the Login / Auth card:
- * - `idle`: breathes gently, blinks naturally, crescent moon & stars twinkle behind
- * - `reading`: tilts head curiously and tracks pupils left-to-right across input
- * - `shy`: raises both feathered wings over its eyes while entering password/cookie
- * - `peeking`: lowers one wing slightly so one eye peeks out when "show password" is on
- * - `submitting`: flutters wings excitedly while signing in
+ * Interactive Peeking Little Black Cat ("扒边小黑猫") atop the Login / Auth card:
+ * - `idle`: grips card border with two 3-bean marshmallow paws, blinks & twitches ear under moon
+ * - `reading`: tilts head curiously and tracks big round glossy pupils across email input
+ * - `shy`: slides both chubby paws up from the card border to cover both eyes completely
+ * - `peeking`: lowers right paw back onto the card border so one big cute eye peeks out
+ * - `submitting`: taps paws & bobs happily while signing in
  */
 export function InteractiveLoginOwl({ pose, gazeX = 0 }: InteractiveLoginOwlProps) {
-  const [hooted, setHooted] = useState(false);
+  const [bounced, setBounced] = useState(false);
+  const clipId = useId();
 
   const clampedX = Math.max(-1, Math.min(1, gazeX));
-  const pupilDx = pose === "reading" ? clampedX * 3.2 : 0;
-  const pupilDy = pose === "reading" ? 1.7 : pose === "peeking" ? 0.6 : 0;
+  const pupilDx = pose === "reading" ? clampedX * 3.1 : 0;
+  const pupilDy = pose === "reading" ? 1.9 : pose === "peeking" ? 0.8 : 0;
 
   return (
     <div
       onClick={() => {
-        setHooted(true);
-        window.setTimeout(() => setHooted(false), 520);
+        setBounced(true);
+        window.setTimeout(() => setBounced(false), 520);
       }}
       title="Noctua 夜猫子"
       className="relative z-10 -mb-3.5 flex cursor-pointer items-center justify-center select-none"
@@ -84,168 +118,217 @@ export function InteractiveLoginOwl({ pose, gazeX = 0 }: InteractiveLoginOwlProp
         className="h-[108px] w-[168px] overflow-visible"
         aria-hidden="true"
       >
+        <defs>
+          {/* Clips resting forearms cleanly right below the card lip (y=107.5) */}
+          <clipPath id={clipId}>
+            <rect x="0" y="-12" width="180" height="119.5" />
+          </clipPath>
+        </defs>
+
         {/* Crescent moon & midnight stars */}
         <g className="owl-moon-float">
           <path
-            d="M140 16a11 11 0 1 0 11 15.5A9 9 0 0 1 140 16Z"
+            d="M148 13a9.5 9.5 0 1 0 9.5 13.4A7.8 7.8 0 0 1 148 13Z"
             fill="#F5B942"
-            fillOpacity="0.9"
+            fillOpacity="0.92"
           />
         </g>
-        <circle cx="36" cy="24" r="1.8" fill="var(--accent)" className="owl-star-1" />
+        <circle cx="37" cy="26" r="1.8" fill="var(--accent)" className="owl-star-1" />
         <path
-          d="M48 13v4.4M45.8 15.2h4.4"
+          d="M49 15v4.4M46.8 17.2h4.4"
           stroke="#F5B942"
           strokeWidth="1.6"
           strokeLinecap="round"
           className="owl-star-2"
         />
-        <circle cx="154" cy="44" r="1.5" fill="var(--accent)" className="owl-star-3" />
+        <circle cx="153" cy="43" r="1.5" fill="var(--accent)" className="owl-star-3" />
 
-        {/* Owl body + head group */}
-        <g
-          className={`owl-guardian-body ${
-            pose === "reading"
-              ? "owl-pose-reading"
-              : pose === "submitting"
-                ? "owl-pose-submitting"
-                : ""
-          } ${hooted ? "owl-pose-hoot" : ""}`}
-        >
-          {/* Main owl silhouette with ear tufts */}
-          <path
-            d="M60 102c-8-11-10-28-6-44l-5-19 16 7.5c8-3.4 17.5-4.5 25-4.5s17 1.1 25 4.5l16-7.5-5 19c4 16 2 33-6 44H60Z"
-            fill="var(--bg-surface)"
-            stroke="var(--text-primary)"
-            strokeWidth="2.1"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-
-          {/* Soft feathered belly patch */}
-          <path
-            d="M70 102c0-13 8.5-22 20-22s20 9 20 22"
-            fill="var(--accent-soft)"
-          />
-          <path
-            d="M81 89c2.2 2 5.8 2 8 0M91 89c2.2 2 5.8 2 8 0M86 95c2.2 2 5.8 2 8 0"
-            stroke="var(--border-strong)"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-          />
-
-          {/* Facial disc / spectacle rings */}
-          <circle
-            cx="76"
-            cy="62"
-            r="12.5"
-            fill="var(--bg-canvas)"
-            stroke="var(--text-primary)"
-            strokeWidth="2"
-          />
-          <circle
-            cx="104"
-            cy="62"
-            r="12.5"
-            fill="var(--bg-canvas)"
-            stroke="var(--text-primary)"
-            strokeWidth="2"
-          />
-          {/* Bridge between spectacles */}
-          <path
-            d="M88.5 62h3"
-            stroke="var(--text-primary)"
-            strokeWidth="2"
-            strokeLinecap="round"
-          />
-
-          {/* Expressive irises & tracking pupils */}
+        <g clipPath={`url(#${clipId})`}>
+          {/* Peeking Little Black Cat head + face */}
           <g
-            className={pose === "idle" ? "owl-eyes-blink" : ""}
-            style={{
-              transform: `translate(${pupilDx.toFixed(2)}px, ${pupilDy.toFixed(2)}px)`,
-              transition: "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)",
-            }}
+            className={`owl-guardian-body ${
+              pose === "reading"
+                ? "owl-pose-reading"
+                : pose === "submitting"
+                  ? "owl-pose-submitting"
+                  : ""
+            } ${bounced ? "owl-pose-hoot" : ""}`}
           >
-            {/* Left eye */}
-            <circle cx="76" cy="62" r="6.2" fill="var(--text-primary)" />
-            <circle cx="76" cy="62" r="5.2" fill="var(--owl-iris, #2B59C3)" fillOpacity="0.28" />
-            <circle cx="74" cy="59.8" r="2.1" fill="#FFFFFF" />
-            <circle cx="78.2" cy="64.2" r="1" fill="#F5B942" />
+            {/* Plump hand-drawn black cat head ("包子脸小黑猫") flush with card top at y=102 */}
+            <path
+              d="M48 102C40 84 41 50 48 29c2.5-5.5 12 4 21 14q21-4 42 0c9-10 18.5-19.5 21-14 7 21 8 55 0 73H48Z"
+              fill="var(--cat-fur)"
+              stroke="var(--cat-outline)"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
 
-            {/* Right eye */}
-            <circle cx="104" cy="62" r="6.2" fill="var(--text-primary)" />
-            <circle cx="104" cy="62" r="5.2" fill="var(--owl-iris, #2B59C3)" fillOpacity="0.28" />
-            <circle cx="102" cy="59.8" r="2.1" fill="#FFFFFF" />
-            <circle cx="106.2" cy="64.2" r="1" fill="#F5B942" />
+            {/* Soft warm coral inner ears (right ear twitches periodically) */}
+            <path
+              d="M51.5 46.5c-1-6.5-1-11 .6-11.6 2-.2 7.8 5.2 11.4 9.8l-12 1.8Z"
+              fill="#FCA5A5"
+              fillOpacity="0.68"
+            />
+            <g className="cat-ear-twitch">
+              <path
+                d="M128.5 46.5c1-6.5 1-11-.6-11.6-2-.2-7.8 5.2-11.4 9.8l12 1.8Z"
+                fill="#FCA5A5"
+                fillOpacity="0.68"
+              />
+            </g>
+
+            {/* Hand-drawn curved whiskers */}
+            <path
+              d="M31 77q6.5.5 12.5 2.2M32.5 85.5q6-.3 11.5-.8M149 77q-6.5.5-12.5 2.2M147.5 85.5q-6-.3-11.5-.8"
+              stroke="var(--cat-outline)"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+
+            {/* Big, round, super-cute luminous eyes (Luo-Xiaohei / Jiji inspired) */}
+            <g className={pose === "idle" ? "owl-eyes-blink" : ""}>
+              {/* Left eye (closes snugly behind left paw in `shy` and `peeking`) */}
+              <g
+                style={{
+                  opacity: pose === "shy" || pose === "peeking" ? 0 : 1,
+                  transition: "opacity 180ms ease",
+                }}
+              >
+                <ellipse
+                  cx="72"
+                  cy="74"
+                  rx="11.4"
+                  ry="10.8"
+                  fill="#FFFDF8"
+                  stroke="#14151A"
+                  strokeWidth="1.8"
+                />
+                <g
+                  style={{
+                    transform: `translate(${pupilDx.toFixed(2)}px, ${pupilDy.toFixed(2)}px)`,
+                    transition: "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)",
+                  }}
+                >
+                  <circle cx="72.8" cy="74.3" r="7.7" fill="#14151A" />
+                  <path
+                    d="M67.8 77.6a5.5 5.5 0 0 0 10 0"
+                    stroke="#F5B942"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    opacity="0.82"
+                  />
+                  <circle cx="75.5" cy="70.6" r="2.8" fill="#FFFFFF" />
+                  <circle cx="69.6" cy="77.2" r="1.25" fill="#FFFFFF" />
+                </g>
+              </g>
+
+              {/* Right eye (closes behind right paw in `shy`, pops wide open in `peeking`!) */}
+              <g
+                style={{
+                  opacity: pose === "shy" ? 0 : 1,
+                  transition: "opacity 180ms ease",
+                }}
+              >
+                <ellipse
+                  cx="108"
+                  cy="74"
+                  rx="11.4"
+                  ry="10.8"
+                  fill="#FFFDF8"
+                  stroke="#14151A"
+                  strokeWidth="1.8"
+                />
+                <g
+                  style={{
+                    transform: `translate(${pupilDx.toFixed(2)}px, ${pupilDy.toFixed(2)}px)`,
+                    transition: "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)",
+                  }}
+                >
+                  <circle cx="107.2" cy="74.3" r="7.7" fill="#14151A" />
+                  <path
+                    d="M102.2 77.6a5.5 5.5 0 0 0 10 0"
+                    stroke="#F5B942"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    opacity="0.82"
+                  />
+                  <circle cx="109.9" cy="70.6" r="2.8" fill="#FFFFFF" />
+                  <circle cx="104" cy="77.2" r="1.25" fill="#FFFFFF" />
+                </g>
+              </g>
+            </g>
+
+            {/* Soft rosy cheek blush ovals */}
+            <ellipse cx="55.5" cy="83.5" rx="4.8" ry="2.5" fill="#FDA4AF" fillOpacity="0.34" />
+            <ellipse cx="124.5" cy="83.5" rx="4.8" ry="2.5" fill="#FDA4AF" fillOpacity="0.34" />
+
+            {/* Tiny cute coral-pink nose & petite ω mouth */}
+            <ellipse cx="90" cy="83" rx="2.6" ry="1.8" fill="#FCA5A5" />
+            <path
+              d="M84.8 87.2q2.6 2.8 5.2 0 2.6 2.8 5.2 0"
+              stroke="#FCA5A5"
+              strokeOpacity="0.82"
+              strokeWidth="1.85"
+              strokeLinecap="round"
+            />
           </g>
 
-          {/* Golden diamond beak */}
-          <path
-            d="M90 67.5l-4.2 5.2L90 77.5l4.2-4.8-4.2-5.2Z"
-            fill="#F5B942"
-            stroke="var(--text-primary)"
-            strokeWidth="1.7"
-            strokeLinejoin="round"
-          />
-
-          {/* Articulated Left Wing (covers left eye in both `shy` and `peeking`) */}
+          {/* Left Chubby 3-Toe Cat Paw (grips card lip at rest, lifts to cover left eye in shy/peeking) */}
           <g
-            className={`owl-wing-left ${
+            className={`cat-paw-left ${
               pose === "shy" || pose === "peeking"
-                ? "owl-wing-left-cover"
+                ? "cat-paw-left-cover"
                 : pose === "submitting"
-                  ? "owl-wing-left-flap"
+                  ? "cat-paw-left-tap"
                   : ""
             }`}
           >
             <path
-              d="M54 71c-8 6-10 19-3 28 7 3.5 16 0 19-8 2.5-7 0-16-16-20Z"
-              fill="var(--bg-surface)"
-              stroke="var(--text-primary)"
+              d="M47 109c0-9 5.5-14.5 15-14.5S77 100 77 109v22H47v-22Z"
+              fill="var(--cat-fur)"
+              stroke="var(--cat-paw-rim)"
               strokeWidth="2"
               strokeLinejoin="round"
             />
+            {/* Three marshmallow toe-bean dividers */}
             <path
-              d="M55 82c3.5 1.8 7 1.8 10 0"
-              stroke="var(--border-strong)"
-              strokeWidth="1.5"
+              d="M57 95.8v5.2M67 95.8v5.2"
+              stroke="var(--cat-paw-rim)"
+              strokeWidth="1.6"
               strokeLinecap="round"
             />
+            {/* Soft pink paw pad visible when lifted */}
+            <ellipse cx="62" cy="109" rx="5.2" ry="3.6" fill="#FCA5A5" fillOpacity="0.45" />
           </g>
 
-          {/* Articulated Right Wing (covers right eye in `shy`, lowers completely to peek in `peeking`) */}
+          {/* Right Chubby 3-Toe Cat Paw (grips card lip at rest, covers right eye in shy, drops down to peek!) */}
           <g
-            className={`owl-wing-right ${
+            className={`cat-paw-right ${
               pose === "shy"
-                ? "owl-wing-right-cover"
+                ? "cat-paw-right-cover"
                 : pose === "peeking"
-                  ? "owl-wing-right-peek"
+                  ? "cat-paw-right-peek"
                   : pose === "submitting"
-                    ? "owl-wing-right-flap"
+                    ? "cat-paw-right-tap"
                     : ""
             }`}
           >
             <path
-              d="M126 71c8 6 10 19 3 28-7 3.5-16 0-19-8-2.5-7 0-16 16-20Z"
-              fill="var(--bg-surface)"
-              stroke="var(--text-primary)"
+              d="M103 109c0-9 5.5-14.5 15-14.5s15 5.5 15 14.5v22h-30v-22Z"
+              fill="var(--cat-fur)"
+              stroke="var(--cat-paw-rim)"
               strokeWidth="2"
               strokeLinejoin="round"
             />
             <path
-              d="M125 82c-3.5 1.8-7 1.8-10 0"
-              stroke="var(--border-strong)"
-              strokeWidth="1.5"
+              d="M113 95.8v5.2M123 95.8v5.2"
+              stroke="var(--cat-paw-rim)"
+              strokeWidth="1.6"
               strokeLinecap="round"
             />
+            <ellipse cx="118" cy="109" rx="5.2" ry="3.6" fill="#FCA5A5" fillOpacity="0.45" />
           </g>
-        </g>
-
-        {/* Little talons gripping the top border of the Login Card */}
-        <g stroke="#D99B26" strokeWidth="2.2" strokeLinecap="round">
-          <path d="M72 100v6M76 100v6.5M80 100v6" />
-          <path d="M100 100v6M104 100v6.5M108 100v6" />
         </g>
       </svg>
     </div>
@@ -254,7 +337,7 @@ export function InteractiveLoginOwl({ pose, gazeX = 0 }: InteractiveLoginOwlProp
 
 /**
  * Hand-drawn editorial loading vignette: open hardcover desk book with two
- * staggered pages arcing over the spine while a tiny night owl watches under a crescent moon.
+ * staggered pages arcing over the spine while a peeking little black cat watches under the moon.
  */
 export function PageTurnLoader({ label }: { label?: string }) {
   return (
@@ -283,20 +366,21 @@ export function PageTurnLoader({ label }: { label?: string }) {
           strokeLinecap="round"
         />
 
-        {/* Tiny night owl perched on left page watching pages turn */}
+        {/* Peeking little black cat behind the left page watching pages turn */}
         <g className="owl-reader-nod">
           <path
-            d="M31 40c-2.5-3.5-2.5-8.5-.8-12l-1.4-4.5 4.2 1.8c2.6-.9 5.4-.9 8 0l4.2-1.8-1.4 4.5c1.7 3.5 1.7 8.5-.8 12H31Z"
-            fill="var(--bg-surface)"
-            stroke="var(--text-primary)"
-            strokeWidth="1.7"
+            d="M30 40c-.8-5.5-.6-11.5.4-13.2 1-.4 3.4 1.8 4.8 3.2q3.8-.8 7.6 0c1.4-1.4 3.8-3.6 4.8-3.2 1 1.7 1.2 7.7.4 13.2H30Z"
+            fill="var(--cat-fur)"
+            stroke="var(--cat-outline)"
+            strokeWidth="1.6"
             strokeLinejoin="round"
           />
-          <circle cx="34.5" cy="31.5" r="2.2" fill="var(--text-primary)" />
-          <circle cx="39.5" cy="31.5" r="2.2" fill="var(--text-primary)" />
-          <circle cx="34.1" cy="31" r="0.8" fill="#FFFFFF" />
-          <circle cx="39.1" cy="31" r="0.8" fill="#FFFFFF" />
-          <path d="M37 33.2l-1 1.3 1 1.1 1-1.1-1-1.3Z" fill="#F5B942" />
+          <circle cx="35.8" cy="34.2" r="2.6" fill="#FFFDF8" />
+          <circle cx="42.2" cy="34.2" r="2.6" fill="#FFFDF8" />
+          <circle cx="36.2" cy="34.3" r="1.6" fill="#14151A" />
+          <circle cx="42.6" cy="34.3" r="1.6" fill="#14151A" />
+          <circle cx="36.8" cy="33.6" r="0.65" fill="#FFFFFF" />
+          <circle cx="43.2" cy="33.6" r="0.65" fill="#FFFFFF" />
         </g>
 
         {/* Open hardcover book cradle */}
@@ -308,6 +392,10 @@ export function PageTurnLoader({ label }: { label?: string }) {
           strokeLinecap="round"
           strokeLinejoin="round"
         />
+        {/* Two tiny black paws gripping the top edge of the left page */}
+        <ellipse cx="33" cy="39.2" rx="2.1" ry="1.3" fill="var(--cat-fur)" stroke="var(--cat-outline)" strokeWidth="1.2" />
+        <ellipse cx="45" cy="39.6" rx="2.1" ry="1.3" fill="var(--cat-fur)" stroke="var(--cat-outline)" strokeWidth="1.2" />
+
         <path
           d="M56 41v24.5"
           stroke="var(--text-primary)"
@@ -336,9 +424,9 @@ export function PageTurnLoader({ label }: { label?: string }) {
         />
 
         {/* Floating ink motes */}
-        <circle cx="52" cy="24" r="1.6" fill="var(--accent)" className="mote-1" />
+        <circle cx="54" cy="24" r="1.6" fill="var(--accent)" className="mote-1" />
         <path
-          d="M67 21v3.6M65.2 22.8h3.6"
+          d="M68 21v3.6M66.2 22.8h3.6"
           stroke="var(--accent)"
           strokeWidth="1.5"
           strokeLinecap="round"
@@ -353,7 +441,7 @@ export function PageTurnLoader({ label }: { label?: string }) {
 
 /**
  * Editorial empty-state vignette:
- * A sleepy night owl dozing on a stack of books beside a steaming cup of midnight tea.
+ * A sleepy little black cat resting its chin & paws on a stack of books beside midnight tea.
  */
 export function SteamingTeaBooksVignette({ label }: { label: string }) {
   return (
@@ -374,6 +462,25 @@ export function SteamingTeaBooksVignette({ label }: { label: string }) {
           fillOpacity="0.85"
           className="owl-moon-float"
         />
+
+        {/* Cozy sleepy little black cat peeking/dozing on top of the book stack */}
+        <g className="owl-doze-breathe">
+          <path
+            d="M38 45c-1-6.8-.8-14.2.5-16.4 1.2-.5 4.2 2.4 6 4q4.5-1 9 0c1.8-1.6 4.8-4.5 6-4 1.3 2.2 1.5 9.6.5 16.4H38Z"
+            fill="var(--cat-fur)"
+            stroke="var(--cat-outline)"
+            strokeWidth="1.7"
+            strokeLinejoin="round"
+          />
+          {/* Peaceful curved sleeping eyes in warm cream */}
+          <path
+            d="M42.5 37.8q2.2 2.2 4.4 0M51.1 37.8q2.2 2.2 4.4 0"
+            stroke="#FFFDF8"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <ellipse cx="49" cy="40.6" rx="1.3" ry="0.9" fill="#FCA5A5" />
+        </g>
 
         {/* Bottom book */}
         <rect
@@ -414,33 +521,19 @@ export function SteamingTeaBooksVignette({ label }: { label: string }) {
         />
         <path d="M38 51h36" stroke="var(--border-strong)" strokeWidth="1.5" strokeLinecap="round" />
 
+        {/* Little black cat paws resting over the edge of the top book */}
+        <ellipse cx="41.5" cy="45.2" rx="2.5" ry="1.5" fill="var(--cat-fur)" stroke="var(--cat-outline)" strokeWidth="1.3" />
+        <ellipse cx="56.5" cy="45.2" rx="2.5" ry="1.5" fill="var(--cat-fur)" stroke="var(--cat-outline)" strokeWidth="1.3" />
+
         {/* Gently swinging swallowtail bookmark tassel */}
         <g className="tassel-pendulum">
           <path d="M44 57v19l-3-2.5L38 76V57Z" fill="var(--accent)" />
         </g>
 
-        {/* Cozy dozing night owl perched on the left of the top book */}
-        <g className="owl-doze-breathe">
-          <path
-            d="M41 45c-3-4.2-3-10.5-1-15l-1.6-5.2 5 2.2c3-1 6.2-1 9.2 0l5-2.2-1.6 5.2c2 4.5 2 10.8-1 15H41Z"
-            fill="var(--bg-surface)"
-            stroke="var(--text-primary)"
-            strokeWidth="1.8"
-            strokeLinejoin="round"
-          />
-          {/* Closed peaceful sleeping eyes */}
-          <path
-            d="M43.2 34.5c1.1 1.4 2.9 1.4 4 0M50.8 34.5c1.1 1.4 2.9 1.4 4 0"
-            stroke="var(--text-primary)"
-            strokeWidth="1.7"
-            strokeLinecap="round"
-          />
-          <path d="M49 36.5l-1.1 1.4L49 39.2l1.1-1.3L49 36.5Z" fill="#F5B942" />
-        </g>
         {/* Floating 'z' sleep note */}
         <text
-          x="60"
-          y="24"
+          x="62"
+          y="25"
           fill="var(--accent)"
           fontSize="10"
           fontWeight="700"
@@ -489,8 +582,8 @@ export function SteamingTeaBooksVignette({ label }: { label: string }) {
 }
 
 /**
- * Detective night-owl empty search/filter vignette:
- * Curious night owl perched atop book spines while a magnifying loupe patrols the shelf.
+ * Detective night-cat empty search/filter vignette:
+ * Curious little black cat peeking over the book spines while a magnifying loupe patrols the shelf.
  */
 export function ScanningLoupeBooksVignette({ label }: { label: string }) {
   return (
@@ -509,20 +602,21 @@ export function ScanningLoupeBooksVignette({ label }: { label: string }) {
           strokeLinecap="round"
         />
 
-        {/* Curious little owl peeking above the middle spine */}
+        {/* Curious little black cat peeking above the middle spine */}
         <g className="owl-reader-nod">
           <path
-            d="M47 29c-1.8-3-1.8-7-.5-9.8l-1.2-3.8 3.6 1.6c2.2-.7 4.6-.7 6.8 0l3.6-1.6-1.2 3.8c1.3 2.8 1.3 6.8-.5 9.8H47Z"
-            fill="var(--bg-surface)"
-            stroke="var(--text-primary)"
-            strokeWidth="1.7"
+            d="M45.5 29c-.7-5-.6-10.5.4-12 1-.4 3.1 1.7 4.4 2.9q3.2-.6 6.4 0c1.3-1.2 3.4-3.3 4.4-2.9 1 1.5 1.1 7 .4 12h-16Z"
+            fill="var(--cat-fur)"
+            stroke="var(--cat-outline)"
+            strokeWidth="1.6"
             strokeLinejoin="round"
           />
-          <circle cx="50" cy="22" r="2" fill="var(--text-primary)" />
-          <circle cx="54.6" cy="22" r="2" fill="var(--text-primary)" />
-          <circle cx="49.6" cy="21.5" r="0.75" fill="#FFFFFF" />
-          <circle cx="54.2" cy="21.5" r="0.75" fill="#FFFFFF" />
-          <path d="M52.3 23.4l-.9 1.2.9 1 .9-1-.9-1.2Z" fill="#F5B942" />
+          <circle cx="50.6" cy="23.6" r="2.4" fill="#FFFDF8" />
+          <circle cx="56.4" cy="23.6" r="2.4" fill="#FFFDF8" />
+          <circle cx="50.9" cy="23.7" r="1.5" fill="#14151A" />
+          <circle cx="56.7" cy="23.7" r="1.5" fill="#14151A" />
+          <circle cx="51.5" cy="23.1" r="0.6" fill="#FFFFFF" />
+          <circle cx="57.3" cy="23.1" r="0.6" fill="#FFFFFF" />
         </g>
 
         {/* Standing book spines */}
@@ -548,6 +642,9 @@ export function ScanningLoupeBooksVignette({ label }: { label: string }) {
           stroke="var(--text-primary)"
           strokeWidth="1.8"
         />
+        {/* Tiny paws gripping top of middle spine */}
+        <ellipse cx="48.5" cy="29.1" rx="2" ry="1.2" fill="var(--cat-fur)" stroke="var(--cat-outline)" strokeWidth="1.2" />
+        <ellipse cx="58.5" cy="29.1" rx="2" ry="1.2" fill="var(--cat-fur)" stroke="var(--cat-outline)" strokeWidth="1.2" />
         <path d="M50 39h7M50 73h7" stroke="var(--text-secondary)" strokeWidth="1.5" strokeLinecap="round" />
 
         <rect

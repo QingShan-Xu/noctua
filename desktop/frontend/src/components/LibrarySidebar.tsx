@@ -58,9 +58,7 @@ export function LibrarySidebar({
         className="group flex h-[52px] shrink-0 items-center gap-2.5 pr-4 pl-[92px]"
         style={{ WebkitAppRegion: "drag" } as React.CSSProperties}
       >
-        <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--cta-bg)] text-[var(--cta-fg)]">
-          <BookMarkEmblem spinning={probingMirror} className="h-4 w-4" />
-        </div>
+        <BookMarkEmblem spinning={probingMirror} className="h-6 w-6 shrink-0" />
         <span className="font-editorial text-lg font-bold text-[var(--text-primary)]">
           Noctua
         </span>

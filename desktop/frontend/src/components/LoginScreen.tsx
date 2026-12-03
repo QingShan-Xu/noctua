@@ -125,9 +125,7 @@ export function LoginScreen({
             <h1 className="font-editorial text-2xl font-bold text-[var(--text-primary)]">
               {mode === "password" ? "登录 Noctua" : "使用 Cookie 登录"}
             </h1>
-            <div className="group flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--cta-bg)] text-[var(--cta-fg)] shadow-xs">
-              <BookMarkEmblem spinning={probingMirror} className="h-5 w-5" />
-            </div>
+            <BookMarkEmblem spinning={probingMirror} className="h-7 w-7 shrink-0" />
           </div>
 
           <form onSubmit={handleSubmit} className="mt-5 space-y-4">
