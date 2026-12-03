@@ -54,6 +54,8 @@ type DesktopService struct {
 	updateAPIURL              string
 	updateVersionOverride     string
 	updateDownloadDirOverride string
+	mirrorSyncStop            context.CancelFunc
+	remoteMirrorURLs          []string
 }
 
 type sseEvent struct {
@@ -68,10 +70,6 @@ func NewDesktopService() (*DesktopService, error) {
 		settings = defaultDesktopSettings()
 	}
 
-	if cfg, err := config.LoadConfig(); err == nil && len(cfg.UserMirrors) > 0 {
-		_ = zlib.SetUserMirrors(cfg.UserMirrors)
-	}
-
 	s := &DesktopService{
 		settings:       settings,
 		allowedCovers:  make(map[string]struct{}),
@@ -82,6 +80,7 @@ func NewDesktopService() (*DesktopService, error) {
 		healthInterval: 30 * time.Second,
 	}
 
+	s.applyTrustedMirrors()
 	s.rebuildClientFromDisk()
 	s.setMirrorHealth(MirrorHealthStatus{
 		Domain: s.activeDomain(),
@@ -93,12 +92,21 @@ func NewDesktopService() (*DesktopService, error) {
 		ReleaseURL:     defaultReleasesPageURL,
 	}, false)
 	s.startHealthMonitor()
+	s.startBackgroundMirrorSync()
 	s.startBackgroundUpdateCheck()
 	return s, nil
 }
 
 // Close stops background goroutines (such as periodic mirror health monitoring and update checks).
 func (s *DesktopService) Close() {
+	s.mu.Lock()
+	mStop := s.mirrorSyncStop
+	s.mirrorSyncStop = nil
+	s.mu.Unlock()
+	if mStop != nil {
+		mStop()
+	}
+
 	s.healthMu.Lock()
 	stop := s.healthStop
 	s.healthStop = nil
@@ -435,7 +443,7 @@ func (s *DesktopService) GetBootstrapState(ctx context.Context) (BootstrapState,
 		},
 		Settings:     settings,
 		KnownDomains: zlib.KnownDomains(),
-		UserMirrors:  zlib.UserMirrors(),
+		UserMirrors:  s.personalUserMirrors(),
 		Tasks:        s.snapshotTasks(),
 		MirrorHealth: s.getMirrorHealth(),
 		UpdateStatus: s.getUpdateStatus(),
@@ -445,9 +453,12 @@ func (s *DesktopService) GetBootstrapState(ctx context.Context) (BootstrapState,
 // SaveSettings persists desktop preferences and refreshes the active HTTP clients.
 func (s *DesktopService) SaveSettings(ctx context.Context, next DesktopSettings) (BootstrapState, error) {
 	s.mu.Lock()
-	// Keep stored Kindle password if UI left it blank (redacted).
+	// Keep stored Kindle password & cached remote mirrors if UI omitted them.
 	if strings.TrimSpace(next.KindlePassword) == "" {
 		next.KindlePassword = s.settings.KindlePassword
+	}
+	if len(next.RemoteMirrors) == 0 && len(s.settings.RemoteMirrors) > 0 {
+		next.RemoteMirrors = append([]string(nil), s.settings.RemoteMirrors...)
 	}
 	if strings.TrimSpace(next.DownloadDir) == "" {
 		next.DownloadDir = defaultDownloadDir()
@@ -477,6 +488,7 @@ func (s *DesktopService) SaveSettings(ctx context.Context, next DesktopSettings)
 	s.settings = next
 	s.mu.Unlock()
 
+	s.applyTrustedMirrors()
 	s.rebuildClientFromDisk()
 	s.triggerHealthCheck()
 	return s.GetBootstrapState(ctx)
@@ -502,24 +514,21 @@ func (s *DesktopService) AddUserMirror(ctx context.Context, rawURL string) ([]st
 		return nil, err
 	}
 	if zlib.IsBuiltInDomain(origin) {
-		return zlib.UserMirrors(), nil
+		return s.personalUserMirrors(), nil
 	}
-	var updated []string
 	err = config.UpdateConfig(func(c *config.Config) {
 		for _, m := range c.UserMirrors {
 			if strings.EqualFold(m, origin) {
-				updated = append([]string(nil), c.UserMirrors...)
 				return
 			}
 		}
 		c.UserMirrors = append(c.UserMirrors, origin)
-		updated = append([]string(nil), c.UserMirrors...)
 	})
 	if err != nil {
 		return nil, err
 	}
-	_ = zlib.SetUserMirrors(updated)
-	return zlib.UserMirrors(), nil
+	s.applyTrustedMirrors()
+	return s.personalUserMirrors(), nil
 }
 
 // RemoveUserMirror deletes a user-added mirror from config.json.
@@ -540,8 +549,8 @@ func (s *DesktopService) RemoveUserMirror(ctx context.Context, rawURL string) ([
 	if err != nil {
 		return nil, err
 	}
-	_ = zlib.SetUserMirrors(updated)
-	return zlib.UserMirrors(), nil
+	s.applyTrustedMirrors()
+	return s.personalUserMirrors(), nil
 }
 
 // PickDirectory opens a native macOS/desktop directory picker dialog.
@@ -696,6 +705,10 @@ func (s *DesktopService) ProbeAndApplyMirrors(ctx context.Context, autoSelect bo
 		s.settings = nextSettings
 	}
 	s.mu.Unlock()
+
+	syncCtx, syncCancel := context.WithTimeout(ctx, 3*time.Second)
+	_, _ = s.SyncRemoteMirrors(syncCtx)
+	syncCancel()
 
 	results, err := s.ProbeMirrors(ctx)
 	if err != nil {

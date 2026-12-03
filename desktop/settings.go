@@ -26,6 +26,7 @@ type DesktopSettings struct {
 	Theme            string   `json:"theme,omitempty"`
 	ColorScheme      string   `json:"color_scheme,omitempty"`
 	MirrorMode           string   `json:"mirror_mode,omitempty"` // auto | manual
+	RemoteMirrors        []string `json:"remote_mirrors,omitempty"`
 	IgnoredUpdateVersion string   `json:"ignored_update_version,omitempty"`
 	RecentSearches       []string `json:"recent_searches,omitempty"`
 	HasKindlePwdHint bool     `json:"has_kindle_pwd_hint,omitempty"`

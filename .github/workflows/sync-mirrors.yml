@@ -1,0 +1,134 @@
+name: Sync Mirrors
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-mirrors:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Sync candidate domains from upstream heartleo/zlib & official EAPI
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import datetime
+          import json
+          import pathlib
+          import re
+          import urllib.request
+
+          MIRRORS_PATH = pathlib.Path("docs/mirrors.json")
+          UPSTREAM_URL = "https://raw.githubusercontent.com/heartleo/zlib/main/internal/zlib/domain_policy.go"
+          HOST_RE = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
+
+          data = json.loads(MIRRORS_PATH.read_text(encoding="utf-8"))
+          existing = [d.strip().lower() for d in data.get("domains", []) if d.strip()]
+          exclude = {
+              re.sub(r"^https?://", "", d.strip().lower()).rstrip("/")
+              for d in data.get("exclude", [])
+              if d.strip()
+          }
+
+          candidates = set()
+          for d in existing:
+              host = re.sub(r"^https?://", "", d).rstrip("/")
+              if HOST_RE.match(host) and host not in exclude:
+                  candidates.add(host)
+
+          def fetch_text(url: str, timeout: float = 10.0) -> str:
+              req = urllib.request.Request(
+                  url,
+                  headers={
+                      "User-Agent": "Noctua-MirrorSync/1.0",
+                      "Accept": "application/json, text/plain, */*",
+                  },
+              )
+              with urllib.request.urlopen(req, timeout=timeout) as resp:
+                  return resp.read(262144).decode("utf-8", errors="replace")
+
+          # 1. Sync upstream heartleo/zlib allowedDomainSuffixes
+          try:
+              go_src = fetch_text(UPSTREAM_URL)
+              m = re.search(r"var\s+allowedDomainSuffixes\s*=\s*\[\]string\{([^}]*)\}", go_src, re.S)
+              if m:
+                  for item in re.findall(r'"([^"]+)"', m.group(1)):
+                      host = item.strip().lower().lstrip(".")
+                      if HOST_RE.match(host) and host not in exclude:
+                          candidates.add(host)
+                          print(f"[upstream] {host}")
+          except Exception as exc:
+              print(f"Warning: upstream fetch failed: {exc}")
+
+          # 2. Discover newly advertised official EAPI domains from a healthy seed mirror
+          discovered_raw = set()
+          for seed in list(sorted(candidates)):
+              try:
+                  raw = fetch_text(f"https://{seed}/eapi/info/domains", timeout=6.0)
+                  payload = json.loads(raw)
+                  if payload.get("success") == 1 and isinstance(payload.get("domains"), list):
+                      for entry in payload["domains"]:
+                          if not isinstance(entry, dict) or entry.get("isRedirector"):
+                              continue
+                          dom = str(entry.get("domain", "")).strip().lower()
+                          # Skip temporary shared cloudflare workers subdomains
+                          if dom.endswith(".workers.dev") or not HOST_RE.match(dom) or dom in exclude:
+                              continue
+                          discovered_raw.add(dom)
+                      break
+              except Exception:
+                  continue
+
+          # Verify newly discovered domains actually answer /eapi/info/domains or already belong to official pool
+          for dom in sorted(discovered_raw):
+              if dom in candidates:
+                  continue
+              try:
+                  raw = fetch_text(f"https://{dom}/eapi/info/domains", timeout=6.0)
+                  payload = json.loads(raw)
+                  if payload.get("success") == 1 and isinstance(payload.get("domains"), list):
+                      candidates.add(dom)
+                      print(f"[eapi-verified] {dom}")
+              except Exception:
+                  pass
+
+          merged = sorted(candidates)
+          prev_clean = sorted(
+              {
+                  re.sub(r"^https?://", "", d).rstrip("/")
+                  for d in existing
+                  if HOST_RE.match(re.sub(r"^https?://", "", d).rstrip("/"))
+              } - exclude
+          )
+
+          if merged != prev_clean:
+              out = {
+                  "updated_at": datetime.date.today().isoformat(),
+                  "domains": merged,
+                  "exclude": sorted(exclude),
+              }
+              MIRRORS_PATH.write_text(json.dumps(out, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+              print(f"Updated docs/mirrors.json: {len(prev_clean)} -> {len(merged)} domains")
+          else:
+              print(f"No domain changes ({len(merged)} domains up to date).")
+          PY
+
+      - name: Commit & push if updated
+        shell: bash
+        run: |
+          if git diff --quiet docs/mirrors.json; then
+            echo "docs/mirrors.json unchanged."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/mirrors.json
+          git commit -m "chore(mirrors): sync latest Z-Library candidate domains"
+          git push origin HEAD:main

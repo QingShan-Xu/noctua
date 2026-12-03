@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -474,5 +475,69 @@ func TestIsCleanRegistrationWebPageFiltersInterstitials(t *testing.T) {
 	}
 	if isCleanRegistrationWebPage(http.StatusNotFound, "Not Found") {
 		t.Fatalf("expected 404 page to be rejected")
+	}
+}
+
+func TestRemoteMirrorSyncMergesWithoutPollutingPersonalMirrors(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmpHome, ".config"))
+	t.Cleanup(func() {
+		_ = zlib.SetUserMirrors(nil)
+	})
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"updated_at": "2026-12-03",
+			"domains": ["fresh-zlib-2027.org", "http://127.0.0.1:8080", "retired-zlib.org", "z-lib.gd"],
+			"exclude": ["retired-zlib.org"]
+		}`))
+	}))
+	defer srv.Close()
+
+	svc := &DesktopService{
+		settings:         defaultDesktopSettings(),
+		allowedCovers:    make(map[string]struct{}),
+		taskMap:          make(map[string]*TransferTask),
+		taskCancels:      make(map[string]context.CancelFunc),
+		sseSubscribers:   make(map[chan sseEvent]struct{}),
+		remoteMirrorURLs: []string{srv.URL + "/mirrors.json"},
+	}
+
+	personal, err := svc.AddUserMirror(context.Background(), "my-donor-mirror.example")
+	if err != nil {
+		t.Fatalf("AddUserMirror: %v", err)
+	}
+	if !slices.Contains(personal, "https://my-donor-mirror.example") {
+		t.Fatalf("expected personal mirror in list, got %v", personal)
+	}
+
+	known, err := svc.SyncRemoteMirrors(context.Background())
+	if err != nil {
+		t.Fatalf("SyncRemoteMirrors: %v", err)
+	}
+	if !slices.Contains(known, "https://fresh-zlib-2027.org") {
+		t.Fatalf("expected cloud mirror https://fresh-zlib-2027.org in KnownDomains, got %v", known)
+	}
+	if slices.Contains(known, "https://retired-zlib.org") {
+		t.Fatalf("excluded mirror must not appear in KnownDomains: %v", known)
+	}
+	if !slices.Contains(known, "https://my-donor-mirror.example") {
+		t.Fatalf("personal mirror must remain in KnownDomains after cloud sync: %v", known)
+	}
+
+	// Cloud-synced mirrors must NOT pollute personal UserMirrors in UI state
+	if gotPersonal := svc.personalUserMirrors(); len(gotPersonal) != 1 || gotPersonal[0] != "https://my-donor-mirror.example" {
+		t.Fatalf("expected only personal mirror in personalUserMirrors(), got %v", gotPersonal)
+	}
+
+	// Reloaded settings from disk must retain cached RemoteMirrors for offline startups
+	reloaded, err := LoadDesktopSettings()
+	if err != nil {
+		t.Fatalf("LoadDesktopSettings: %v", err)
+	}
+	if !slices.Contains(reloaded.RemoteMirrors, "https://fresh-zlib-2027.org") {
+		t.Fatalf("expected persisted RemoteMirrors in desktop.json, got %v", reloaded.RemoteMirrors)
 	}
 }
