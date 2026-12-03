@@ -58,14 +58,14 @@ Noctua is **not an e-book reader**. Backed by **Z-Library**, it brings book disc
 
 ## Download &amp; Installation
 
-Get the latest prebuilt installer (**`v0.1.2`**, with built-in update checks) from **[GitHub Releases](https://github.com/QingShan-Xu/noctua/releases/latest)**:
+Get the latest prebuilt installer (**`v0.1.3`**, with built-in update checks) from **[GitHub Releases](https://github.com/QingShan-Xu/noctua/releases/latest)**:
 
 | Platform | System | Installer | Notes |
 | --- | --- | --- | --- |
-| **macOS (Recommended)** | macOS 12+ (Apple Silicon &amp; Intel) | [`Noctua_0.1.2_macos_universal.dmg`](https://github.com/QingShan-Xu/noctua/releases/latest) | Open `.dmg` and drag `Noctua.app` to Applications |
-| **macOS (Portable)** | macOS 12+ (Apple Silicon &amp; Intel) | [`Noctua_0.1.2_macos_universal.app.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | Unzip and open `Noctua.app` |
-| **Windows** | Windows 10/11 (64-bit x64) | [`Noctua_0.1.2_windows_amd64.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | Unzip and run `Noctua.exe` |
-| **Linux** | 64-bit x86_64 | [`Noctua_0.1.2_linux_amd64.tar.gz`](https://github.com/QingShan-Xu/noctua/releases/latest) | Requires `libgtk-3-0` &amp; `libwebkit2gtk-4.1-0` |
+| **macOS (Recommended)** | macOS 12+ (Apple Silicon &amp; Intel) | [`Noctua_0.1.3_macos_universal.dmg`](https://github.com/QingShan-Xu/noctua/releases/latest) | Open `.dmg` and drag `Noctua.app` to Applications |
+| **macOS (Portable)** | macOS 12+ (Apple Silicon &amp; Intel) | [`Noctua_0.1.3_macos_universal.app.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | Unzip and open `Noctua.app` |
+| **Windows** | Windows 10/11 (64-bit x64) | [`Noctua_0.1.3_windows_amd64.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | Unzip and run `Noctua.exe` |
+| **Linux** | 64-bit x86_64 | [`Noctua_0.1.3_linux_amd64.tar.gz`](https://github.com/QingShan-Xu/noctua/releases/latest) | Requires `libgtk-3-0` &amp; `libwebkit2gtk-4.1-0` |
 
 <details>
 <summary><strong>macOS says &ldquo;cannot be verified&rdquo; or &ldquo;is damaged&rdquo; on first launch? (Click to expand beginner step-by-step guide)</strong></summary>

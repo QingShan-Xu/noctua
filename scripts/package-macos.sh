@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="Noctua"
-VERSION="${VERSION:-0.1.2}"
+VERSION="${VERSION:-0.1.3}"
 ARCH="${ARCH:-universal}" # universal | arm64 | amd64
 SKIP_FRONTEND="${SKIP_FRONTEND:-0}"
 BIN_DIR="$ROOT_DIR/build/bin"
@@ -19,6 +19,10 @@ if [ "$SKIP_FRONTEND" != "1" ]; then
 fi
 
 mkdir -p "$BIN_DIR"
+
+if [ -f "$ROOT_DIR/docs/mirrors.json" ]; then
+  cp "$ROOT_DIR/docs/mirrors.json" "$ROOT_DIR/desktop/assets/mirrors.json"
+fi
 
 echo "==> Building Go Wails binary (ARCH=${ARCH}, VERSION=${VERSION})..."
 rm -f "$BIN_PATH"

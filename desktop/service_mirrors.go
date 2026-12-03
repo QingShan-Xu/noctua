@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"io"
@@ -14,6 +15,9 @@ import (
 	"github.com/heartleo/zlib/internal/config"
 	"github.com/heartleo/zlib/internal/zlib"
 )
+
+//go:embed assets/mirrors.json
+var embeddedMirrorsJSON []byte
 
 var defaultRemoteMirrorFeedURLs = []string{
 	"https://raw.githubusercontent.com/QingShan-Xu/noctua/main/docs/mirrors.json",
@@ -102,20 +106,21 @@ func (s *DesktopService) personalUserMirrors() []string {
 	return out
 }
 
-// applyTrustedMirrors merges user personal mirrors with cached cloud mirrors into internal/zlib's allowlist.
+// applyTrustedMirrors merges user personal mirrors, embedded build-time mirrors, and cached cloud mirrors into internal/zlib's allowlist.
 func (s *DesktopService) applyTrustedMirrors() {
 	personal := s.personalUserMirrors()
+	embedded, _ := parseRemoteMirrorsPayload(embeddedMirrorsJSON)
 	s.mu.RLock()
 	remote := append([]string(nil), s.settings.RemoteMirrors...)
 	s.mu.RUnlock()
 
-	merged := make([]string, 0, len(personal)+len(remote))
+	merged := make([]string, 0, len(personal)+len(embedded)+len(remote))
 	for _, m := range personal {
 		if !slices.Contains(merged, m) {
 			merged = append(merged, m)
 		}
 	}
-	for _, m := range remote {
+	for _, m := range append(embedded, remote...) {
 		origin, err := zlib.ParseMirrorOrigin(m)
 		if err != nil || zlib.IsBuiltInDomain(origin) {
 			continue
