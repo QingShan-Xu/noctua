@@ -13,6 +13,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -728,5 +729,181 @@ func TestQueryCachePersistenceAndNonBlockingBootstrap(t *testing.T) {
 	}
 	if reloadedSettings.CachedProfile != nil {
 		t.Fatalf("expected CachedProfile cleared on disk after logout, got %+v", reloadedSettings.CachedProfile)
+	}
+}
+
+func TestProxyDetectionParsingAndFallback(t *testing.T) {
+	if got := normalizeProxyURL("127.0.0.1:7890"); got != "http://127.0.0.1:7890" {
+		t.Fatalf("normalizeProxyURL(bare): got %q, want http://127.0.0.1:7890", got)
+	}
+	if got := normalizeProxyURL("socks://127.0.0.1:10808"); got != "socks5://127.0.0.1:10808" {
+		t.Fatalf("normalizeProxyURL(socks): got %q, want socks5://127.0.0.1:10808", got)
+	}
+	if got := normalizeProxyURL("direct"); got != "" {
+		t.Fatalf("normalizeProxyURL(direct): got %q, want empty", got)
+	}
+
+	if !isLoopbackURL("http://127.0.0.1:19436/test") || !isLoopbackURL("https://localhost:3000") || isLoopbackURL("https://zlib.li") {
+		t.Fatalf("isLoopbackURL mismatch")
+	}
+
+	// Find an unused port and a live mock HTTP proxy listener
+	deadLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen dead port: %v", err)
+	}
+	deadAddr := deadLn.Addr().String()
+	_ = deadLn.Close()
+
+	liveLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen live proxy port: %v", err)
+	}
+	defer liveLn.Close()
+	go func() {
+		for {
+			conn, acceptErr := liveLn.Accept()
+			if acceptErr != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				buf := make([]byte, 64)
+				_, _ = c.Read(buf)
+				_, _ = c.Write([]byte("HTTP/1.1 405 Method Not Allowed\r\n\r\n"))
+			}(conn)
+		}
+	}()
+
+	got := probeLocalProxyPorts([]localProxyCandidate{
+		{scheme: "http", addr: deadAddr},
+		{scheme: "http", addr: liveLn.Addr().String()},
+	})
+	want := "http://" + liveLn.Addr().String()
+	if got != want {
+		t.Fatalf("probeLocalProxyPorts: got %q, want %q", got, want)
+	}
+
+	// End-to-end check of rapid7/go-get-proxied integration + reachability check
+	t.Setenv("HTTPS_PROXY", want)
+	if osGot := detectOSSystemProxy(); osGot != want {
+		t.Fatalf("detectOSSystemProxy(HTTPS_PROXY): got %q, want %q", osGot, want)
+	}
+
+	t.Setenv("ZLIB_PROXY", want)
+	if envGot := DetectLocalProxy(); envGot != want {
+		t.Fatalf("DetectLocalProxy(ZLIB_PROXY): got %q, want %q", envGot, want)
+	}
+}
+
+func TestSyncRemoteMirrorsConcurrentCDNRacing(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmpHome, ".config"))
+
+	slowSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(3 * time.Second):
+			_, _ = w.Write([]byte(`{"domains":[]}`))
+		}
+	}))
+	defer slowSrv.Close()
+
+	fastSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"updated_at":"2026-12-06","domains":["zlib.li","zh.zlib.li","z-library.gy","zh.z-lib.gd"],"exclude":[]}`))
+	}))
+	defer fastSrv.Close()
+
+	svc := &DesktopService{
+		settings:           defaultDesktopSettings(),
+		allowedCovers:      make(map[string]struct{}),
+		taskMap:            make(map[string]*TransferTask),
+		taskCancels:        make(map[string]context.CancelFunc),
+		sseSubscribers:     make(map[chan sseEvent]struct{}),
+		detectLocalProxyFn: func() string { return "" },
+		remoteMirrorURLs:   []string{slowSrv.URL, fastSrv.URL},
+	}
+
+	start := time.Now()
+	known, err := svc.SyncRemoteMirrors(context.Background())
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("SyncRemoteMirrors: %v", err)
+	}
+	if elapsed >= 800*time.Millisecond {
+		t.Fatalf("expected concurrent race to finish well under 800ms despite slow URL, took %v", elapsed)
+	}
+	for _, wantDom := range []string{"https://zlib.li", "https://zh.zlib.li", "https://z-library.gy", "https://zh.z-lib.gd"} {
+		if !slices.Contains(known, wantDom) {
+			t.Fatalf("expected %s in KnownDomains, got %v", wantDom, known)
+		}
+	}
+}
+
+func TestOnWindowFocusDisciplinedChecks(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmpHome, ".config"))
+
+	mockProxy := ""
+	svc := &DesktopService{
+		settings:        defaultDesktopSettings(),
+		allowedCovers:   make(map[string]struct{}),
+		taskMap:         make(map[string]*TransferTask),
+		taskCancels:     make(map[string]context.CancelFunc),
+		sseSubscribers:  make(map[chan sseEvent]struct{}),
+		enableAutoProxy: true,
+		detectLocalProxyFn: func() string {
+			return mockProxy
+		},
+	}
+	svc.rebuildClientFromDisk()
+	svc.setMirrorHealth(MirrorHealthStatus{
+		Domain: "https://z-lib.gd",
+		Status: "healthy",
+		Online: true,
+	}, false)
+	defer svc.Close()
+
+	// 1. Healthy & proxy unchanged: no health recheck triggered
+	res1, err := svc.OnWindowFocus(context.Background())
+	if err != nil {
+		t.Fatalf("OnWindowFocus(1): %v", err)
+	}
+	if res1.Throttled || res1.ProxyChanged || res1.RecheckedHealth {
+		t.Fatalf("expected clean healthy focus noop, got %+v", res1)
+	}
+
+	// 2. Immediate second call within 3s is throttled
+	res2, err := svc.OnWindowFocus(context.Background())
+	if err != nil {
+		t.Fatalf("OnWindowFocus(2): %v", err)
+	}
+	if !res2.Throttled {
+		t.Fatalf("expected second focus call within 3s to be throttled, got %+v", res2)
+	}
+
+	// 3. Proxy changed after throttle window: triggers client rebuild & health recheck
+	svc.mu.Lock()
+	svc.lastFocusCheckAt = time.Time{}
+	svc.mu.Unlock()
+	mockProxy = "http://127.0.0.1:7890"
+
+	res3, err := svc.OnWindowFocus(context.Background())
+	if err != nil {
+		t.Fatalf("OnWindowFocus(3): %v", err)
+	}
+	if res3.Throttled || !res3.ProxyChanged || !res3.RecheckedHealth {
+		t.Fatalf("expected proxy change + health recheck, got %+v", res3)
+	}
+
+	svc.mu.RLock()
+	gotClientProxy := svc.clientProxyURL
+	svc.mu.RUnlock()
+	if gotClientProxy != "http://127.0.0.1:7890" {
+		t.Fatalf("expected rebuilt clientProxyURL http://127.0.0.1:7890, got %q", gotClientProxy)
 	}
 }

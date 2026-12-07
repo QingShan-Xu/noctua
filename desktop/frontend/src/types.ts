@@ -301,3 +301,10 @@ export interface DroppedBooksEvent {
   count: number;
   books: LocalBook[];
 }
+
+export interface WindowFocusResult {
+  proxy_changed: boolean;
+  rechecked_health: boolean;
+  throttled: boolean;
+  current_health_state: string;
+}

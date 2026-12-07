@@ -220,11 +220,8 @@ func (s *DesktopService) setUpdateStatus(st UpdateStatus, broadcast bool) {
 }
 
 func (s *DesktopService) newUpdateHTTPClient(timeout time.Duration) *http.Client {
-	s.mu.RLock()
-	proxyRaw := s.settings.ProxyURL
-	s.mu.RUnlock()
 	client := &http.Client{Timeout: timeout}
-	if rt := s.newHTTPTransport(proxyRaw); rt != nil {
+	if rt := s.newHTTPTransport(s.effectiveProxyURL()); rt != nil {
 		client.Transport = rt
 	}
 	return client

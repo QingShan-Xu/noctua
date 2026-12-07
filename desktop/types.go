@@ -36,6 +36,14 @@ type MirrorHealthStatus struct {
 	CheckedAt int64  `json:"checked_at"`
 }
 
+// WindowFocusResult summarizes what OnWindowFocus did when the app window regained focus.
+type WindowFocusResult struct {
+	ProxyChanged       bool   `json:"proxy_changed"`
+	RecheckedHealth    bool   `json:"rechecked_health"`
+	Throttled          bool   `json:"throttled"`
+	CurrentHealthState string `json:"current_health_state"`
+}
+
 // UpdateStatus describes the latest GitHub Release check and in-app installer download state.
 type UpdateStatus struct {
 	CurrentVersion string  `json:"current_version"`

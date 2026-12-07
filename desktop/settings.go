@@ -166,6 +166,7 @@ func (s DesktopSettings) RedactForFrontend() DesktopSettings {
 	out := s
 	out.HasKindlePwdHint = strings.TrimSpace(s.KindlePassword) != ""
 	out.KindlePassword = ""
+	out.ProxyURL = ""
 	return out
 }
 

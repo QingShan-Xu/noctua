@@ -15,6 +15,7 @@ import type {
   UpdateStatus,
   UserProfile,
   WeReadQRStart,
+  WindowFocusResult,
   ZLibBook,
   DesktopSettings,
 } from "../types";
@@ -147,6 +148,7 @@ export const bridge = {
   openExternalURL: (url: string) => rpc<void>("OpenExternalURL", url),
   openRegistrationPage: (preferredDomain = "") =>
     rpc<string>("OpenRegistrationPage", preferredDomain),
+  onWindowFocus: () => rpc<WindowFocusResult>("OnWindowFocus"),
 
   loadQueryCache: () => rpc<string>("LoadQueryCache"),
   saveQueryCache: (raw: string) => rpc<void>("SaveQueryCache", raw),

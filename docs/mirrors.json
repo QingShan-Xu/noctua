@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-03",
+  "updated_at": "2026-12-06",
   "domains": [
     "1lib.sk",
     "article.sk",
@@ -10,11 +10,15 @@
     "z-lib.gl",
     "z-lib.sk",
     "z-library.ec",
+    "z-library.gy",
     "z-library.im",
     "z-library.qa",
     "z-library.sk",
     "z-library.website",
-    "zlib.bz"
+    "zh.z-lib.gd",
+    "zh.zlib.li",
+    "zlib.bz",
+    "zlib.li"
   ],
   "exclude": []
 }

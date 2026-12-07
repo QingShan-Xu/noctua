@@ -58,6 +58,14 @@ type DesktopService struct {
 	updateQuitOverride        func()
 	mirrorSyncStop            context.CancelFunc
 	remoteMirrorURLs          []string
+	proxyDetectMu             sync.Mutex
+	enableAutoProxy           bool
+	autoProxyURL              string
+	autoProxyCheckedAt        time.Time
+	clientProxyURL            string
+	detectLocalProxyFn        func() string
+	lastFocusCheckAt          time.Time
+	focusRecheckCancel        context.CancelFunc
 }
 
 type sseEvent struct {
@@ -72,17 +80,20 @@ func NewDesktopService() (*DesktopService, error) {
 		settings = defaultDesktopSettings()
 	}
 
+	settings.ProxyURL = ""
 	s := &DesktopService{
-		settings:       settings,
-		allowedCovers:  make(map[string]struct{}),
-		taskMap:        make(map[string]*TransferTask),
-		taskCancels:    make(map[string]context.CancelFunc),
-		sseSubscribers: make(map[chan sseEvent]struct{}),
-		healthTrigger:  make(chan struct{}, 1),
-		healthInterval: 30 * time.Second,
+		settings:        settings,
+		allowedCovers:   make(map[string]struct{}),
+		taskMap:         make(map[string]*TransferTask),
+		taskCancels:     make(map[string]context.CancelFunc),
+		sseSubscribers:  make(map[chan sseEvent]struct{}),
+		healthTrigger:   make(chan struct{}, 1),
+		healthInterval:  30 * time.Second,
+		enableAutoProxy: true,
 	}
 
 	s.applyTrustedMirrors()
+	s.refreshAutoProxy(true)
 	s.rebuildClientFromDisk()
 	if s.loggedIn && settings.CachedProfile != nil {
 		cp := *settings.CachedProfile
@@ -108,9 +119,14 @@ func (s *DesktopService) Close() {
 	s.mu.Lock()
 	mStop := s.mirrorSyncStop
 	s.mirrorSyncStop = nil
+	fStop := s.focusRecheckCancel
+	s.focusRecheckCancel = nil
 	s.mu.Unlock()
 	if mStop != nil {
 		mStop()
+	}
+	if fStop != nil {
+		fStop()
 	}
 
 	s.healthMu.Lock()
@@ -227,9 +243,7 @@ func (s *DesktopService) startHealthMonitor() {
 // CheckActiveMirrorNow probes the currently active mirror once, updates cached health, and broadcasts mirror:health.
 func (s *DesktopService) CheckActiveMirrorNow(ctx context.Context) (MirrorHealthStatus, error) {
 	domain := s.activeDomain()
-	s.mu.RLock()
-	proxyURL := strings.TrimSpace(s.settings.ProxyURL)
-	s.mu.RUnlock()
+	proxyURL := s.effectiveProxyForTarget(domain)
 
 	probeCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
@@ -273,12 +287,137 @@ func (s *DesktopService) SetApp(app *application.App) {
 	s.mu.Unlock()
 }
 
+func (s *DesktopService) refreshAutoProxyWithMode(force bool, scanPorts bool) (string, bool) {
+	s.mu.RLock()
+	detectFn := s.detectLocalProxyFn
+	autoEnabled := s.enableAutoProxy
+	fallback := strings.TrimSpace(s.settings.ProxyURL)
+	cached := s.autoProxyURL
+	checkedAt := s.autoProxyCheckedAt
+	s.mu.RUnlock()
+
+	if detectFn == nil && !autoEnabled {
+		return fallback, false
+	}
+	if !force && !checkedAt.IsZero() && time.Since(checkedAt) <= 5*time.Second {
+		return cached, false
+	}
+
+	s.proxyDetectMu.Lock()
+	defer s.proxyDetectMu.Unlock()
+
+	s.mu.RLock()
+	detectFn = s.detectLocalProxyFn
+	autoEnabled = s.enableAutoProxy
+	prevAuto := s.autoProxyURL
+	checkedAt = s.autoProxyCheckedAt
+	s.mu.RUnlock()
+
+	if detectFn == nil && !autoEnabled {
+		return prevAuto, false
+	}
+	if !force && !checkedAt.IsZero() && time.Since(checkedAt) <= 5*time.Second {
+		return prevAuto, false
+	}
+
+	var detected string
+	if detectFn != nil {
+		detected = detectFn()
+	} else {
+		detected = DetectLocalProxyLight(prevAuto, scanPorts)
+	}
+
+	s.mu.Lock()
+	s.autoProxyURL = detected
+	s.autoProxyCheckedAt = time.Now()
+	changed := prevAuto != detected
+	needRebuild := s.client != nil && s.clientProxyURL != detected
+	s.mu.Unlock()
+
+	if needRebuild {
+		s.rebuildClientFromDisk()
+	}
+	return detected, changed
+}
+
+func (s *DesktopService) refreshAutoProxy(force bool) string {
+	p, _ := s.refreshAutoProxyWithMode(force, force)
+	return p
+}
+
+// OnWindowFocus performs lightweight proxy change detection and conditional active-mirror health
+// recovery when the user switches back to Noctua, guarded by a 3-second throttle.
+func (s *DesktopService) OnWindowFocus(ctx context.Context) (WindowFocusResult, error) {
+	s.mu.Lock()
+	throttled := !s.lastFocusCheckAt.IsZero() && time.Since(s.lastFocusCheckAt) < 3*time.Second
+	if !throttled {
+		s.lastFocusCheckAt = time.Now()
+	}
+	s.mu.Unlock()
+
+	h := s.getMirrorHealth()
+	if throttled {
+		return WindowFocusResult{
+			Throttled:          true,
+			CurrentHealthState: h.Status,
+		}, nil
+	}
+
+	unhealthy := h.Status == "unhealthy" || (!h.Online && h.Status != "checking")
+	_, proxyChanged := s.refreshAutoProxyWithMode(true, unhealthy)
+	shouldRecheck := proxyChanged || unhealthy
+
+	if shouldRecheck {
+		recheckCtx, recheckCancel := context.WithCancel(context.Background())
+		s.mu.Lock()
+		prevCancel := s.focusRecheckCancel
+		s.focusRecheckCancel = recheckCancel
+		s.mu.Unlock()
+		if prevCancel != nil {
+			prevCancel()
+		}
+
+		go func() {
+			timer := time.NewTimer(500 * time.Millisecond)
+			defer timer.Stop()
+			select {
+			case <-recheckCtx.Done():
+				return
+			case <-timer.C:
+				_, _ = s.CheckActiveMirrorNow(recheckCtx)
+			}
+		}()
+	}
+
+	return WindowFocusResult{
+		ProxyChanged:       proxyChanged,
+		RecheckedHealth:    shouldRecheck,
+		CurrentHealthState: h.Status,
+	}, nil
+}
+
+func (s *DesktopService) effectiveProxyURL() string {
+	return s.refreshAutoProxy(false)
+}
+
+func (s *DesktopService) effectiveProxyForTarget(targetURL string) string {
+	if isLoopbackURL(targetURL) {
+		return ""
+	}
+	return s.effectiveProxyURL()
+}
+
 func (s *DesktopService) rebuildClientFromDisk() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	proxy := strings.TrimSpace(s.autoProxyURL)
+	if proxy == "" && s.detectLocalProxyFn == nil && !s.enableAutoProxy {
+		proxy = strings.TrimSpace(s.settings.ProxyURL)
+	}
+
 	var opts []zlib.ClientOption
-	if proxy := strings.TrimSpace(s.settings.ProxyURL); proxy != "" {
+	if proxy != "" {
 		opts = append(opts, zlib.WithProxy(proxy))
 	}
 
@@ -306,6 +445,7 @@ func (s *DesktopService) rebuildClientFromDisk() {
 	}
 
 	s.client = client
+	s.clientProxyURL = proxy
 	s.loggedIn = loggedIn
 	s.email = email
 }
@@ -344,6 +484,7 @@ func (s *DesktopService) unsubscribeSSE(ch chan sseEvent) {
 }
 
 func (s *DesktopService) getClient() (*zlib.Client, bool) {
+	s.refreshAutoProxy(false)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.client, s.loggedIn
@@ -368,10 +509,22 @@ func (s *DesktopService) newHTTPTransport(proxyRaw string) http.RoundTripper {
 	}
 	if base, ok := http.DefaultTransport.(*http.Transport); ok {
 		clone := base.Clone()
-		clone.Proxy = http.ProxyURL(u)
+		clone.Proxy = func(req *http.Request) (*url.URL, error) {
+			if req != nil && req.URL != nil && isLoopbackHost(req.URL.Hostname()) {
+				return nil, nil
+			}
+			return u, nil
+		}
 		return clone
 	}
-	return &http.Transport{Proxy: http.ProxyURL(u)}
+	return &http.Transport{
+		Proxy: func(req *http.Request) (*url.URL, error) {
+			if req != nil && req.URL != nil && isLoopbackHost(req.URL.Hostname()) {
+				return nil, nil
+			}
+			return u, nil
+		},
+	}
 }
 
 func (s *DesktopService) newWeReadClient() (*weread.Client, error) {
@@ -447,6 +600,7 @@ func (s *DesktopService) GetBootstrapState(ctx context.Context) (BootstrapState,
 // SaveSettings persists desktop preferences and refreshes the active HTTP clients.
 func (s *DesktopService) SaveSettings(ctx context.Context, next DesktopSettings) (BootstrapState, error) {
 	s.mu.Lock()
+	next.ProxyURL = ""
 	// Keep stored Kindle password & cached remote mirrors if UI omitted them.
 	if strings.TrimSpace(next.KindlePassword) == "" {
 		next.KindlePassword = s.settings.KindlePassword
@@ -589,9 +743,7 @@ func (s *DesktopService) PickEbookFiles(ctx context.Context) ([]string, error) {
 // ProbeMirrors checks all known & custom Z-Library mirrors concurrently for EAPI readiness.
 func (s *DesktopService) ProbeMirrors(ctx context.Context) ([]MirrorCheckResult, error) {
 	domains := zlib.KnownDomains()
-	s.mu.RLock()
-	proxyURL := strings.TrimSpace(s.settings.ProxyURL)
-	s.mu.RUnlock()
+	proxyURL := s.refreshAutoProxy(true)
 
 	results := make([]MirrorCheckResult, len(domains))
 	var mu sync.Mutex
@@ -602,8 +754,12 @@ func (s *DesktopService) ProbeMirrors(ctx context.Context) ([]MirrorCheckResult,
 		go func(idx int, dom string) {
 			defer wg.Done()
 			start := time.Now()
+			domProxy := proxyURL
+			if isLoopbackURL(dom) {
+				domProxy = ""
+			}
 			check := zlib.ProbeDomainWithOptions(ctx, dom, zlib.DomainProbeOptions{
-				ProxyURL: proxyURL,
+				ProxyURL: domProxy,
 				Path:     "/eapi/info/domains",
 			})
 			elapsed := time.Since(start).Milliseconds()
@@ -840,9 +996,7 @@ func (s *DesktopService) LoginZLib(ctx context.Context, domain, email, password 
 		return BootstrapState{}, errors.New("请输入邮箱和密码")
 	}
 
-	s.mu.RLock()
-	proxyURL := strings.TrimSpace(s.settings.ProxyURL)
-	s.mu.RUnlock()
+	proxyURL := s.effectiveProxyForTarget(normalized)
 
 	opts := []zlib.ClientOption{zlib.WithDomain(normalized)}
 	if proxyURL != "" {
@@ -904,9 +1058,7 @@ func (s *DesktopService) ImportCookiesZLib(ctx context.Context, domain, rawCooki
 		return BootstrapState{}, err
 	}
 
-	s.mu.RLock()
-	proxyURL := strings.TrimSpace(s.settings.ProxyURL)
-	s.mu.RUnlock()
+	proxyURL := s.effectiveProxyForTarget(normalized)
 
 	opts := []zlib.ClientOption{zlib.WithDomain(normalized)}
 	if proxyURL != "" {
@@ -1204,9 +1356,14 @@ func checkMirrorWebClean(ctx context.Context, origin, proxyURL string) bool {
 	defer cancel()
 
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	if strings.TrimSpace(proxyURL) != "" {
+	if strings.TrimSpace(proxyURL) != "" && !isLoopbackURL(origin) {
 		if pu, err := url.Parse(strings.TrimSpace(proxyURL)); err == nil {
-			transport.Proxy = http.ProxyURL(pu)
+			transport.Proxy = func(req *http.Request) (*url.URL, error) {
+				if req != nil && req.URL != nil && isLoopbackHost(req.URL.Hostname()) {
+					return nil, nil
+				}
+				return pu, nil
+			}
 		}
 	}
 	hc := &http.Client{
@@ -1236,9 +1393,7 @@ func isCleanRegistrationHTML(statusCode int, body string) bool {
 // (skipping any mirror flagged with a Cloudflare phishing interstitial or DiamWall block)
 // and returns its /registration URL.
 func (s *DesktopService) ResolveRegistrationURL(ctx context.Context, preferredDomain string) (string, error) {
-	s.mu.RLock()
-	proxyURL := strings.TrimSpace(s.settings.ProxyURL)
-	s.mu.RUnlock()
+	proxyURL := s.effectiveProxyURL()
 
 	candidate := strings.TrimSpace(preferredDomain)
 	if candidate == "" {

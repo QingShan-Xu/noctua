@@ -577,6 +577,60 @@ export default function App() {
     };
   }, [acctKey, notify, queryClient, refreshLocalLibrary, setLocalBooksCache]);
 
+  const lastWindowFocusRef = useRef(0);
+  const windowFocusCtxRef = useRef({
+    navMode,
+    loggedIn: Boolean(bootstrap?.auth.logged_in),
+    localFetching: localLibraryQuery.isFetching,
+    localUpdatedAt: localLibraryQuery.dataUpdatedAt || 0,
+    refetchLocal: localLibraryQuery.refetch,
+  });
+  windowFocusCtxRef.current = {
+    navMode,
+    loggedIn: Boolean(bootstrap?.auth.logged_in),
+    localFetching: localLibraryQuery.isFetching,
+    localUpdatedAt: localLibraryQuery.dataUpdatedAt || 0,
+    refetchLocal: localLibraryQuery.refetch,
+  };
+
+  useEffect(() => {
+    const handleFocusRecovery = () => {
+      if (document.visibilityState === "hidden") return;
+      const now = Date.now();
+      if (now - lastWindowFocusRef.current < 3000) return;
+      lastWindowFocusRef.current = now;
+
+      const cur = windowFocusCtxRef.current;
+      if (
+        cur.navMode === "library" &&
+        !cur.localFetching &&
+        now - cur.localUpdatedAt >= 15_000
+      ) {
+        void cur.refetchLocal();
+      }
+
+      bridge
+        .onWindowFocus()
+        .then((res) => {
+          if (res?.proxy_changed && windowFocusCtxRef.current.loggedIn) {
+            void queryClient.invalidateQueries({
+              predicate: (q) => q.state.status === "error",
+            });
+          }
+        })
+        .catch(() => {
+          // ignore transient RPC errors on focus
+        });
+    };
+
+    window.addEventListener("focus", handleFocusRecovery);
+    document.addEventListener("visibilitychange", handleFocusRecovery);
+    return () => {
+      window.removeEventListener("focus", handleFocusRecovery);
+      document.removeEventListener("visibilitychange", handleFocusRecovery);
+    };
+  }, [queryClient]);
+
   const persistRecentSearches = useCallback(
     async (nextList: string[], baseState?: BootstrapState | null) => {
       setRecentSearches(nextList);

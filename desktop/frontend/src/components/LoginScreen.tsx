@@ -220,7 +220,7 @@ export function LoginScreen({
                       onClick={onOpenMirror}
                       className="font-semibold underline underline-offset-4 hover:opacity-80"
                     >
-                      切换线路或代理
+                      切换线路
                     </button>
                   )}
               </div>

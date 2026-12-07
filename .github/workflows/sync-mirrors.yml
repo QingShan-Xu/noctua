@@ -15,7 +15,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Sync candidate domains from upstream heartleo/zlib & official EAPI
+      - name: Sync candidate domains from upstream heartleo/zlib, Awesome-Zlibrary & official EAPI
         shell: bash
         run: |
           python3 - <<'PY'
@@ -23,11 +23,42 @@ jobs:
           import json
           import pathlib
           import re
+          import urllib.parse
           import urllib.request
 
           MIRRORS_PATH = pathlib.Path("docs/mirrors.json")
           UPSTREAM_URL = "https://raw.githubusercontent.com/heartleo/zlib/main/internal/zlib/domain_policy.go"
+          AWESOME_ZLIB_URL = "https://raw.githubusercontent.com/dongyubin/Awesome-Zlibrary/main/README.md"
           HOST_RE = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
+          URL_RE = re.compile(r"https?://([a-zA-Z0-9.-]+)")
+          NON_MIRROR_HOSTS = {
+              "github.com",
+              "raw.githubusercontent.com",
+              "pan.quark.cn",
+              "plainproxies.com",
+              "wwkejishe.top",
+              "b2.wwkejishe.top",
+              "help.wwkejishe.top",
+              "zlib.wwkejishe.top",
+              "annas-archive.org",
+              "zh.annas-archive.org",
+              "s.zhelper.net",
+              "libgen.gs",
+              "pilimi.org",
+              "dudns.baidu.com",
+              "t.me",
+              "x.com",
+              "en.wikipedia.org",
+              "www.reddit.com",
+              "mastodon.social",
+              "library-access.sk",
+              "zh.openzlib.link",
+              "zh.go-to-library.sk",
+              "zlib.pseudoyu.com",
+              "zlibrary.shuziyimin.org",
+              "anotherdayu.com",
+              "bbs.yibook.org",
+          }
 
           data = json.loads(MIRRORS_PATH.read_text(encoding="utf-8"))
           existing = [d.strip().lower() for d in data.get("domains", []) if d.strip()]
@@ -54,6 +85,27 @@ jobs:
               with urllib.request.urlopen(req, timeout=timeout) as resp:
                   return resp.read(262144).decode("utf-8", errors="replace")
 
+          def verify_official_eapi(domain: str, timeout: float = 6.0):
+              url = f"https://{domain}/eapi/info/domains"
+              req = urllib.request.Request(
+                  url,
+                  headers={
+                      "User-Agent": "Noctua-MirrorSync/1.0",
+                      "Accept": "application/json",
+                  },
+              )
+              with urllib.request.urlopen(req, timeout=timeout) as resp:
+                  if resp.status < 200 or resp.status >= 300:
+                      return None
+                  final_host = (urllib.parse.urlparse(resp.geturl()).hostname or "").lower()
+                  if final_host != domain:
+                      return None
+                  raw = resp.read(262144).decode("utf-8", errors="replace")
+              payload = json.loads(raw)
+              if payload.get("success") == 1 and isinstance(payload.get("domains"), list) and len(payload["domains"]) > 0:
+                  return payload
+              return None
+
           # 1. Sync upstream heartleo/zlib allowedDomainSuffixes
           try:
               go_src = fetch_text(UPSTREAM_URL)
@@ -67,18 +119,36 @@ jobs:
           except Exception as exc:
               print(f"Warning: upstream fetch failed: {exc}")
 
-          # 2. Discover newly advertised official EAPI domains from a healthy seed mirror
+          # 2. Discover candidate mirrors from active Awesome-Zlibrary entries & EAPI domain list
           discovered_raw = set()
+          try:
+              readme = fetch_text(AWESOME_ZLIB_URL, timeout=12.0)
+              for line in readme.splitlines():
+                  if "~~" in line or "🚫" in line:
+                      continue
+                  for host in URL_RE.findall(line):
+                      host = host.strip().lower().rstrip(".")
+                      if (
+                          not HOST_RE.match(host)
+                          or host in NON_MIRROR_HOSTS
+                          or host in exclude
+                          or host.endswith(".workers.dev")
+                          or host.endswith(".wwkejishe.top")
+                          or host.endswith(".us.kg")
+                      ):
+                          continue
+                      discovered_raw.add(host)
+          except Exception as exc:
+              print(f"Warning: Awesome-Zlibrary fetch failed: {exc}")
+
           for seed in list(sorted(candidates)):
               try:
-                  raw = fetch_text(f"https://{seed}/eapi/info/domains", timeout=6.0)
-                  payload = json.loads(raw)
-                  if payload.get("success") == 1 and isinstance(payload.get("domains"), list):
+                  payload = verify_official_eapi(seed, timeout=6.0)
+                  if payload:
                       for entry in payload["domains"]:
                           if not isinstance(entry, dict) or entry.get("isRedirector"):
                               continue
                           dom = str(entry.get("domain", "")).strip().lower()
-                          # Skip temporary shared cloudflare workers subdomains
                           if dom.endswith(".workers.dev") or not HOST_RE.match(dom) or dom in exclude:
                               continue
                           discovered_raw.add(dom)
@@ -86,14 +156,12 @@ jobs:
               except Exception:
                   continue
 
-          # Verify newly discovered domains actually answer /eapi/info/domains or already belong to official pool
+          # Strictly verify every newly discovered candidate answers /eapi/info/domains on the exact host
           for dom in sorted(discovered_raw):
               if dom in candidates:
                   continue
               try:
-                  raw = fetch_text(f"https://{dom}/eapi/info/domains", timeout=6.0)
-                  payload = json.loads(raw)
-                  if payload.get("success") == 1 and isinstance(payload.get("domains"), list):
+                  if verify_official_eapi(dom, timeout=6.0):
                       candidates.add(dom)
                       print(f"[eapi-verified] {dom}")
               except Exception:

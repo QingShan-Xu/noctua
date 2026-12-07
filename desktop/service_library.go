@@ -349,7 +349,7 @@ func (s *DesktopService) LookupBookMetadata(ctx context.Context, path, customTit
 	}
 
 	srcCfg := metasource.SourceConfig{
-		Transport:       s.newHTTPTransport(settings.ProxyURL),
+		Transport:       s.newHTTPTransport(s.effectiveProxyURL()),
 		WeReadTransport: s.newHTTPTransport(settings.WeReadProxyURL),
 		GoogleKey:       strings.TrimSpace(settings.GoogleBooksKey),
 		WeReadKey:       strings.TrimSpace(settings.WeReadAPIKey),
@@ -470,7 +470,7 @@ func (s *DesktopService) ApplyBookMetadata(ctx context.Context, req ApplyMetaReq
 	s.mu.RUnlock()
 
 	if coverURL := strings.TrimSpace(req.CoverURL); coverURL != "" {
-		cover, coverErr := metasource.FetchCover(ctx, s.newHTTPTransport(settings.ProxyURL), coverURL)
+		cover, coverErr := metasource.FetchCover(ctx, s.newHTTPTransport(s.effectiveProxyForTarget(coverURL)), coverURL)
 		if coverErr != nil {
 			return LocalBook{}, fmt.Errorf("下载封面失败: %w", coverErr)
 		}
@@ -578,10 +578,7 @@ func (s *DesktopService) DeleteLocalBook(ctx context.Context, filePath string) e
 // through Go so Referer headers (Douban HTTP 418 protection) and disk caching work cleanly.
 func (s *DesktopService) FetchRemoteCoverBytes(ctx context.Context, rawURL, mode string) ([]byte, string, error) {
 	if mode == "meta" {
-		s.mu.RLock()
-		proxyURL := s.settings.ProxyURL
-		s.mu.RUnlock()
-		cover, err := metasource.FetchCover(ctx, s.newHTTPTransport(proxyURL), rawURL)
+		cover, err := metasource.FetchCover(ctx, s.newHTTPTransport(s.effectiveProxyForTarget(rawURL)), rawURL)
 		if err != nil {
 			return nil, "", err
 		}

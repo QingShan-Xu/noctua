@@ -20,8 +20,10 @@ import (
 var embeddedMirrorsJSON []byte
 
 var defaultRemoteMirrorFeedURLs = []string{
-	"https://raw.githubusercontent.com/QingShan-Xu/noctua/main/docs/mirrors.json",
+	"https://testingcf.jsdelivr.net/gh/QingShan-Xu/noctua@main/docs/mirrors.json",
+	"https://gcore.jsdelivr.net/gh/QingShan-Xu/noctua@main/docs/mirrors.json",
 	"https://cdn.jsdelivr.net/gh/QingShan-Xu/noctua@main/docs/mirrors.json",
+	"https://raw.githubusercontent.com/QingShan-Xu/noctua/main/docs/mirrors.json",
 }
 
 type remoteMirrorsManifest struct {
@@ -106,6 +108,16 @@ func (s *DesktopService) personalUserMirrors() []string {
 	return out
 }
 
+func isBuiltInApexOrigin(origin string) bool {
+	host := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(origin)), "https://")
+	for _, suffix := range zlib.AllowedDomainSuffixes() {
+		if host == strings.ToLower(strings.TrimSpace(suffix)) {
+			return true
+		}
+	}
+	return false
+}
+
 // applyTrustedMirrors merges user personal mirrors, embedded build-time mirrors, and cached cloud mirrors into internal/zlib's allowlist.
 func (s *DesktopService) applyTrustedMirrors() {
 	personal := s.personalUserMirrors()
@@ -122,7 +134,7 @@ func (s *DesktopService) applyTrustedMirrors() {
 	}
 	for _, m := range append(embedded, remote...) {
 		origin, err := zlib.ParseMirrorOrigin(m)
-		if err != nil || zlib.IsBuiltInDomain(origin) {
+		if err != nil || isBuiltInApexOrigin(origin) {
 			continue
 		}
 		if !slices.Contains(merged, origin) {
@@ -137,9 +149,14 @@ func fetchMirrorFeedOnce(ctx context.Context, feedURL, proxyURL string) ([]strin
 	defer cancel()
 
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	if strings.TrimSpace(proxyURL) != "" {
+	if strings.TrimSpace(proxyURL) != "" && !isLoopbackURL(feedURL) {
 		if pu, err := url.Parse(strings.TrimSpace(proxyURL)); err == nil {
-			transport.Proxy = http.ProxyURL(pu)
+			transport.Proxy = func(req *http.Request) (*url.URL, error) {
+				if isLoopbackHost(req.URL.Hostname()) {
+					return nil, nil
+				}
+				return pu, nil
+			}
 		}
 	}
 	hc := &http.Client{
@@ -169,29 +186,56 @@ func fetchMirrorFeedOnce(ctx context.Context, feedURL, proxyURL string) ([]strin
 	return parseRemoteMirrorsPayload(body)
 }
 
-// SyncRemoteMirrors pulls the latest docs/mirrors.json from GitHub / jsDelivr CDN,
-// caches any new candidate domains in desktop.json, and merges them into KnownDomains.
-func (s *DesktopService) SyncRemoteMirrors(ctx context.Context) ([]string, error) {
-	s.mu.RLock()
-	proxyURL := strings.TrimSpace(s.settings.ProxyURL)
-	s.mu.RUnlock()
+func fetchMirrorFeedRacing(ctx context.Context, feedURLs []string, proxyURL string) ([]string, error) {
+	if len(feedURLs) == 0 {
+		return nil, errors.New("no mirror feeds configured")
+	}
+	raceCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
-	var fetched []string
+	type feedResult struct {
+		origins []string
+		err     error
+	}
+	ch := make(chan feedResult, len(feedURLs))
+	for _, feedURL := range feedURLs {
+		u := feedURL
+		go func() {
+			origins, err := fetchMirrorFeedOnce(raceCtx, u, proxyURL)
+			if err == nil && len(origins) == 0 {
+				err = errors.New("empty mirrors list")
+			}
+			ch <- feedResult{origins: origins, err: err}
+		}()
+	}
+
 	var lastErr error
-	for _, feedURL := range s.mirrorFeedURLs() {
-		origins, err := fetchMirrorFeedOnce(ctx, feedURL, proxyURL)
-		if err != nil && proxyURL != "" {
-			// Fallback to direct connection if local proxy isn't running yet
-			origins, err = fetchMirrorFeedOnce(ctx, feedURL, "")
+	for range len(feedURLs) {
+		res := <-ch
+		if res.err == nil && len(res.origins) > 0 {
+			cancel()
+			return res.origins, nil
 		}
-		if err == nil && len(origins) > 0 {
-			fetched = origins
-			lastErr = nil
-			break
+		if res.err != nil {
+			lastErr = res.err
 		}
-		if err != nil {
-			lastErr = err
-		}
+	}
+	if lastErr == nil {
+		lastErr = errors.New("no valid mirror list returned")
+	}
+	return nil, lastErr
+}
+
+// SyncRemoteMirrors races domestic-friendly jsDelivr CDN mirrors and GitHub Raw concurrently
+// to pull the latest docs/mirrors.json, caches candidate domains in desktop.json, and merges them into KnownDomains.
+func (s *DesktopService) SyncRemoteMirrors(ctx context.Context) ([]string, error) {
+	proxyURL := s.effectiveProxyURL()
+	feedURLs := s.mirrorFeedURLs()
+
+	fetched, lastErr := fetchMirrorFeedRacing(ctx, feedURLs, proxyURL)
+	if (lastErr != nil || len(fetched) == 0) && proxyURL != "" {
+		// Fallback to direct concurrent racing if local proxy isn't usable yet
+		fetched, lastErr = fetchMirrorFeedRacing(ctx, feedURLs, "")
 	}
 	if lastErr != nil && len(fetched) == 0 {
 		return zlib.KnownDomains(), lastErr

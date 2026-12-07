@@ -38,8 +38,6 @@ export function MirrorModal({
   const [probing, setProbing] = useState(false);
   const [mirrorMode, setMirrorMode] = useState<"auto" | "manual">("auto");
   const [newMirror, setNewMirror] = useState("");
-  const [proxyInput, setProxyInput] = useState("");
-  const [savingProxy, setSavingProxy] = useState(false);
 
   const probeCacheQuery = useQuery({
     queryKey: queryKeys.mirrorProbe,
@@ -55,9 +53,8 @@ export function MirrorModal({
   const sortedResults = cachedProbe.results;
 
   useEffect(() => {
-    setProxyInput(bootstrap?.settings.proxy_url || "");
     setMirrorMode(bootstrap?.settings.mirror_mode === "manual" ? "manual" : "auto");
-  }, [bootstrap?.settings.proxy_url, bootstrap?.settings.mirror_mode, open]);
+  }, [bootstrap?.settings.mirror_mode, open]);
 
   useEffect(() => {
     const unsub = onEvent<MirrorCheckResult>("mirror:probe", (item) => {
@@ -188,23 +185,6 @@ export function MirrorModal({
     }
   };
 
-  const handleSaveProxy = async () => {
-    if (!bootstrap?.settings) return;
-    setSavingProxy(true);
-    try {
-      const next = await bridge.saveSettings({
-        ...bootstrap.settings,
-        proxy_url: proxyInput.trim(),
-      });
-      onBootstrapChange(next);
-      onNotify("代理已更新");
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : String(err), true);
-    } finally {
-      setSavingProxy(false);
-    }
-  };
-
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
@@ -213,13 +193,13 @@ export function MirrorModal({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="线路与代理"
+        aria-label="线路管理"
         className="modal-enter flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-6 py-4">
-          <h3 className="text-xl font-bold text-[var(--text-primary)]">线路与代理</h3>
+          <h3 className="text-xl font-bold text-[var(--text-primary)]">线路管理</h3>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -371,8 +351,8 @@ export function MirrorModal({
           })}
         </div>
 
-        {/* Custom Mirror + Proxy Footer */}
-        <div className="space-y-3 border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
+        {/* Custom Mirror Footer */}
+        <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
           <form onSubmit={handleAddMirror} className="flex gap-2">
             <input
               type="text"
@@ -389,24 +369,6 @@ export function MirrorModal({
               添加
             </button>
           </form>
-
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={proxyInput}
-              onChange={(e) => setProxyInput(e.target.value)}
-              placeholder="代理 (如 http://127.0.0.1:7890)"
-              className="h-10 flex-1 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
-            />
-            <button
-              type="button"
-              disabled={savingProxy}
-              onClick={handleSaveProxy}
-              className="h-10 rounded-xl bg-[var(--cta-bg)] px-5 text-sm font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)]"
-            >
-              {savingProxy ? "保存中" : "保存代理"}
-            </button>
-          </div>
         </div>
       </div>
     </div>
