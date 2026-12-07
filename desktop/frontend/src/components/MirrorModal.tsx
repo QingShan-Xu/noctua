@@ -194,18 +194,18 @@ export function MirrorModal({
         role="dialog"
         aria-modal="true"
         aria-label="线路管理"
-        className="modal-enter flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl"
+        className="modal-enter flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-6 py-4">
-          <h3 className="text-xl font-bold text-[var(--text-primary)]">线路管理</h3>
+          <h3 className="font-editorial text-xl font-bold text-[var(--text-primary)]">线路管理</h3>
           <div className="flex items-center gap-2">
             <button
               type="button"
               disabled={probing}
               onClick={handleProbeAndApply}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--cta-bg)] px-4 text-sm font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)] disabled:opacity-60"
+              className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-[var(--cta-bg)] px-4 text-sm font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)] disabled:opacity-60"
             >
               {probing ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -218,7 +218,7 @@ export function MirrorModal({
               type="button"
               aria-label="关闭"
               onClick={onClose}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+              className="flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
             >
               <X className="h-5 w-5" />
             </button>
@@ -229,22 +229,22 @@ export function MirrorModal({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-6 py-3">
           <div className="flex min-w-0 items-center gap-2">
             <span
-              className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+              className={`h-2 w-2 shrink-0 rounded-full ${
                 activeChecking
-                  ? "animate-pulse bg-emerald-500"
+                  ? "animate-pulse bg-[var(--cat-amber)]"
                   : activeUnhealthy
-                    ? "bg-rose-500"
-                    : "bg-emerald-500"
+                    ? "bg-[var(--status-err)]"
+                    : "bg-[var(--status-ok)]"
               }`}
             />
-            <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
+            <span className="font-ledger truncate text-sm font-semibold text-[var(--text-primary)]">
               {activeDomainLabel}
             </span>
             <span
-              className={`shrink-0 rounded-md px-2 py-0.5 text-sm font-semibold tabular-nums ${
+              className={`font-ledger shrink-0 rounded-[4px] px-2 py-0.5 text-xs font-semibold ${
                 activeUnhealthy
-                  ? "bg-rose-500/15 text-rose-600 dark:text-rose-300"
-                  : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                  ? "bg-[var(--status-err-soft)] text-[var(--status-err)]"
+                  : "bg-[var(--status-ok-soft)] text-[var(--status-ok)]"
               }`}
             >
               {activeChecking
@@ -263,8 +263,8 @@ export function MirrorModal({
               { id: "auto", label: "自动" },
               { id: "manual", label: "手动" },
             ]}
-            containerClassName="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
-            buttonClassName="rounded-md px-3 py-1 text-sm font-semibold transition-colors"
+            containerClassName="flex items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
+            buttonClassName="rounded-[4px] px-3 py-1 text-sm font-semibold transition-colors"
           />
         </div>
 
@@ -277,7 +277,7 @@ export function MirrorModal({
               <div
                 key={m.domain}
                 onClick={() => handleSwitch(m.domain)}
-                className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-4 py-3 transition-colors ${
+                className={`flex cursor-pointer items-center justify-between gap-3 rounded-[6px] border px-4 py-3 transition-colors ${
                   isCurrent
                     ? "border-[var(--accent)] bg-[var(--accent-soft)]"
                     : "border-transparent hover:bg-[var(--bg-subtle)]"
@@ -285,25 +285,25 @@ export function MirrorModal({
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <span
-                    className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                    className={`h-2 w-2 shrink-0 rounded-full ${
                       m.recommended
-                        ? "bg-emerald-500"
+                        ? "bg-[var(--status-ok)]"
                         : m.status === "pending"
                           ? "bg-[var(--border-strong)]"
                           : m.status === "healthy"
-                            ? "bg-amber-400"
-                            : "bg-rose-500"
+                            ? "bg-[var(--cat-amber)]"
+                            : "bg-[var(--status-err)]"
                     }`}
                   />
                   <div className="min-w-0">
                     <div
-                      className={`truncate text-[15px] font-bold ${
+                      className={`font-ledger truncate text-sm font-semibold ${
                         isCurrent ? "text-[var(--accent)]" : "text-[var(--text-primary)]"
                       }`}
                     >
                       {m.domain.replace(/^https?:\/\//, "")}
                     </div>
-                    <div className="text-sm text-[var(--text-secondary)]">
+                    <div className="text-xs text-[var(--text-secondary)]">
                       {m.recommended
                         ? `可用 · ${m.latency_ms} ms`
                         : m.status === "pending"
@@ -340,7 +340,7 @@ export function MirrorModal({
                         onBootstrapChange(await bridge.getBootstrapState());
                         onNotify("已移除个人域名");
                       }}
-                      className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-rose-500"
+                      className="rounded-[4px] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--status-err)]"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -359,11 +359,11 @@ export function MirrorModal({
               value={newMirror}
               onChange={(e) => setNewMirror(e.target.value)}
               placeholder="添加个人域名 (https://...)"
-              className="h-10 flex-1 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
+              className="font-ledger h-10 flex-1 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
             />
             <button
               type="submit"
-              className="inline-flex h-10 items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+              className="inline-flex h-10 items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
             >
               <Plus className="h-4 w-4" />
               添加

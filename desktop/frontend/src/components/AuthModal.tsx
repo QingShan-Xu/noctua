@@ -107,16 +107,16 @@ export function AuthModal({ open, bootstrap, onClose, onUpdated }: AuthModalProp
         role="dialog"
         aria-modal="true"
         aria-label="Z-Library 账号"
-        className="modal-enter w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-7 shadow-2xl"
+        className="modal-enter w-full max-w-md rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-7 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
-          <h3 className="text-xl font-bold text-[var(--text-primary)]">Z-Library 账号</h3>
+          <h3 className="font-editorial text-xl font-bold text-[var(--text-primary)]">Z-Library 账号</h3>
           <button
             type="button"
             aria-label="关闭"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+            className="flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
           >
             <X className="h-5 w-5" />
           </button>
@@ -124,9 +124,9 @@ export function AuthModal({ open, bootstrap, onClose, onUpdated }: AuthModalProp
 
         {isLoggedIn && !switchingAccount ? (
           <div className="mt-5 space-y-4">
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
+            <div className="flex items-center justify-between gap-3 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
               <div className="flex min-w-0 items-center gap-3">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--cta-bg)] text-base font-bold text-[var(--cta-fg)]">
+                <div className="font-editorial flex h-11 w-11 shrink-0 items-center justify-center rounded-[6px] bg-[var(--cta-bg)] text-base font-bold text-[var(--cta-fg)]">
                   {(profile?.name || bootstrap?.auth.email || "U").slice(0, 1).toUpperCase()}
                 </div>
                 <div className="min-w-0">
@@ -134,9 +134,9 @@ export function AuthModal({ open, bootstrap, onClose, onUpdated }: AuthModalProp
                     <span className="truncate text-base font-bold text-[var(--text-primary)]">
                       {profile?.name || bootstrap?.auth.email || "已登录"}
                     </span>
-                    <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-500" />
+                    <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--status-ok)]" />
                   </div>
-                  <div className="truncate text-sm text-[var(--text-secondary)]">
+                  <div className="font-ledger truncate text-xs text-[var(--text-secondary)]">
                     {[profile?.email || bootstrap?.auth.email, domainLabel]
                       .filter(Boolean)
                       .join(" · ")}
@@ -146,11 +146,11 @@ export function AuthModal({ open, bootstrap, onClose, onUpdated }: AuthModalProp
             </div>
 
             {profile?.quota_known && (
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
+              <div className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
                 <div className="flex items-center justify-between text-sm">
                   <span className="font-semibold text-[var(--text-secondary)]">今日下载额度</span>
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-[var(--text-primary)]">
+                    <span className="font-ledger text-xs font-bold text-[var(--text-primary)]">
                       余 {profile.daily_remaining} / {profile.daily_allowed}
                     </span>
                     <button
@@ -158,7 +158,7 @@ export function AuthModal({ open, bootstrap, onClose, onUpdated }: AuthModalProp
                       disabled={refreshing}
                       onClick={handleRefreshQuota}
                       title="刷新额度"
-                      className="rounded-md p-1 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                      className="rounded-[4px] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                     >
                       <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
                     </button>
@@ -186,7 +186,7 @@ export function AuthModal({ open, bootstrap, onClose, onUpdated }: AuthModalProp
             )}
 
             {error && (
-              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm font-medium text-rose-600 dark:text-rose-300">
+              <div className="rounded-[6px] border border-[var(--status-err)]/35 bg-[var(--status-err-soft)] px-4 py-3 text-sm font-medium text-[var(--status-err)]">
                 {error}
               </div>
             )}
@@ -198,7 +198,7 @@ export function AuthModal({ open, bootstrap, onClose, onUpdated }: AuthModalProp
                   setSwitchingAccount(true);
                   setError("");
                 }}
-                className="flex h-10 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                className="flex h-10 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
               >
                 切换账号
               </button>
@@ -206,7 +206,7 @@ export function AuthModal({ open, bootstrap, onClose, onUpdated }: AuthModalProp
                 type="button"
                 disabled={busy}
                 onClick={handleLogout}
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 text-sm font-semibold text-rose-600 hover:bg-rose-500/18 dark:text-rose-400"
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-[6px] border border-[var(--status-err)]/35 bg-[var(--status-err-soft)] text-sm font-semibold text-[var(--status-err)] hover:opacity-90"
               >
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogOut className="h-4 w-4" />}
                 退出登录
@@ -246,16 +246,16 @@ export function AuthModal({ open, bootstrap, onClose, onUpdated }: AuthModalProp
               />
             </div>
 
-            <div className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-[var(--bg-subtle)] p-1">
+            <div className="mt-3 grid grid-cols-2 gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-1">
               <button
                 type="button"
                 onClick={() => {
                   setMode("password");
                   setError("");
                 }}
-                className={`rounded-lg py-2 text-sm font-semibold transition-colors ${
+                className={`rounded-[4px] py-2 text-sm font-semibold transition-colors ${
                   mode === "password"
-                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
+                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xs"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
@@ -267,9 +267,9 @@ export function AuthModal({ open, bootstrap, onClose, onUpdated }: AuthModalProp
                   setMode("cookie");
                   setError("");
                 }}
-                className={`rounded-lg py-2 text-sm font-semibold transition-colors ${
+                className={`rounded-[4px] py-2 text-sm font-semibold transition-colors ${
                   mode === "cookie"
-                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
+                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xs"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
@@ -285,7 +285,7 @@ export function AuthModal({ open, bootstrap, onClose, onUpdated }: AuthModalProp
                 <select
                   value={domain}
                   onChange={(e) => setDomain(e.target.value)}
-                  className="h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 text-[15px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                  className="font-ledger h-10 w-full rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                 >
                   {domains.map((d) => (
                     <option key={d} value={d}>
@@ -309,7 +309,7 @@ export function AuthModal({ open, bootstrap, onClose, onUpdated }: AuthModalProp
                       onBlur={() => setFocusedField((f) => (f === "email" ? null : f))}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="name@example.com"
-                      className="h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 text-[15px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
+                      className="h-10 w-full rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 text-[15px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
                     />
                   </div>
                   <div>
@@ -325,7 +325,7 @@ export function AuthModal({ open, bootstrap, onClose, onUpdated }: AuthModalProp
                         onBlur={() => setFocusedField((f) => (f === "secret" ? null : f))}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="••••••••"
-                        className="h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] pr-11 pl-3.5 text-[15px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
+                        className="h-10 w-full rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] pr-11 pl-3.5 text-[15px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
                       />
                       <button
                         type="button"
@@ -351,13 +351,13 @@ export function AuthModal({ open, bootstrap, onClose, onUpdated }: AuthModalProp
                     onBlur={() => setFocusedField((f) => (f === "secret" ? null : f))}
                     onChange={(e) => setRawCookies(e.target.value)}
                     placeholder="remix_userid=...; remix_userkey=..."
-                    className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] p-3 text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
+                    className="font-ledger w-full rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] p-3 text-xs leading-relaxed text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
                   />
                 </div>
               )}
 
               {error && (
-                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm font-medium text-rose-600 dark:text-rose-300">
+                <div className="rounded-[6px] border border-[var(--status-err)]/35 bg-[var(--status-err-soft)] px-4 py-3 text-sm font-medium text-[var(--status-err)]">
                   {error}
                 </div>
               )}
@@ -365,7 +365,7 @@ export function AuthModal({ open, bootstrap, onClose, onUpdated }: AuthModalProp
               <button
                 type="submit"
                 disabled={busy}
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--cta-bg)] text-[15px] font-semibold text-[var(--cta-fg)] transition-colors hover:bg-[var(--cta-hover)] disabled:opacity-60"
+                className="flex h-10 w-full items-center justify-center gap-2 rounded-[6px] bg-[var(--cta-bg)] text-[15px] font-semibold text-[var(--cta-fg)] transition-colors hover:bg-[var(--cta-hover)] disabled:opacity-60"
               >
                 {busy && <Loader2 className="h-4 w-4 animate-spin" />}
                 {mode === "password" ? "登录" : "导入并登录"}

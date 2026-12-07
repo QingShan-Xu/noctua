@@ -242,19 +242,19 @@ export function MetadataScraperModal({
         role="dialog"
         aria-modal="true"
         aria-label="匹配封面与书籍信息"
-        className="modal-enter flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl"
+        className="modal-enter flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-6 py-4">
           <div className="flex items-center gap-2.5">
             <AnimQuillIcon className="h-5 w-5 text-[var(--accent)]" />
-            <h3 className="text-xl font-bold text-[var(--text-primary)]">匹配封面与书籍信息</h3>
+            <h3 className="font-editorial text-xl font-bold text-[var(--text-primary)]">匹配封面与书籍信息</h3>
           </div>
           <button
             type="button"
             aria-label="关闭"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+            className="flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
           >
             <X className="h-5 w-5" />
           </button>
@@ -270,19 +270,19 @@ export function MetadataScraperModal({
               value={titleInput}
               onChange={(e) => setTitleInput(e.target.value)}
               placeholder="书名"
-              className="h-10 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)] sm:col-span-5"
+              className="h-10 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)] sm:col-span-5"
             />
             <input
               type="text"
               value={authorInput}
               onChange={(e) => setAuthorInput(e.target.value)}
               placeholder="作者"
-              className="h-10 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)] sm:col-span-4"
+              className="h-10 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)] sm:col-span-4"
             />
             <button
               type="submit"
               disabled={refreshingLookup}
-              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[var(--cta-bg)] px-4 text-sm font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)] disabled:opacity-60 sm:col-span-3"
+              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-[6px] bg-[var(--cta-bg)] px-4 text-sm font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)] disabled:opacity-60 sm:col-span-3"
             >
               {refreshingLookup ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -305,7 +305,7 @@ export function MetadataScraperModal({
                       prev.includes(s.id) ? prev.filter((x) => x !== s.id) : [...prev, s.id],
                     )
                   }
-                  className={`rounded-lg px-3.5 py-1 text-sm font-semibold transition-colors ${
+                  className={`rounded-[5px] px-3.5 py-1 text-sm font-semibold transition-colors ${
                     active
                       ? "bg-[var(--cta-bg)] text-[var(--cta-fg)]"
                       : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -322,7 +322,7 @@ export function MetadataScraperModal({
           {searching ? (
             <PageTurnLoader label="检索书目信息…" />
           ) : searchErr ? (
-            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-600 dark:text-rose-300">
+            <div className="rounded-[6px] border border-[var(--status-err)]/35 bg-[var(--status-err-soft)] px-4 py-3 text-sm text-[var(--status-err)]">
               {searchErr}
             </div>
           ) : !lookup?.candidates?.length ? (
@@ -339,13 +339,13 @@ export function MetadataScraperModal({
                       setSelectedIdx(idx);
                       initCandidateDiff(cand);
                     }}
-                    className={`flex w-full items-center gap-4 rounded-xl border p-3.5 text-left transition-colors ${
+                    className={`flex w-full items-center gap-4 rounded-[6px] border p-3.5 text-left transition-colors ${
                       active
                         ? "border-[var(--accent)] bg-[var(--accent-soft)]"
                         : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-subtle)]"
                     }`}
                   >
-                    <div className="book-cover-frame h-24 w-16 shrink-0 overflow-hidden rounded bg-[var(--bg-subtle)]">
+                    <div className="book-cover-frame h-24 w-16 shrink-0 overflow-hidden rounded-[3px] bg-[var(--bg-subtle)]">
                       {cand.cover_url ? (
                         <img
                           src={coverProxyUrl(cand.cover_url, "meta")}
@@ -361,14 +361,14 @@ export function MetadataScraperModal({
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-sm font-semibold text-[var(--accent)]">
+                        <span className="font-ledger rounded-[4px] bg-[var(--accent-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--accent)]">
                           {cand.sources.join(" + ")}
                         </span>
                         <span className="text-sm text-[var(--text-secondary)]">
                           {cand.match === "isbn" ? "ISBN 精确匹配" : "书名匹配"}
                         </span>
                       </div>
-                      <div className="mt-1 truncate text-base font-bold text-[var(--text-primary)]">
+                      <div className="font-editorial mt-1 truncate text-base font-bold text-[var(--text-primary)]">
                         {cand.title}
                       </div>
                       <div className="mt-0.5 truncate text-sm text-[var(--text-secondary)]">
@@ -379,7 +379,7 @@ export function MetadataScraperModal({
                     </div>
 
                     {active && (
-                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--cta-bg)] text-[var(--cta-fg)]">
+                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] bg-[var(--cta-bg)] text-[var(--cta-fg)]">
                         <Check className="h-4 w-4 stroke-[2.5]" />
                       </div>
                     )}
@@ -405,7 +405,7 @@ export function MetadataScraperModal({
               </button>
 
               {showAdvanced && (
-                <div className="mt-3 space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
+                <div className="mt-3 space-y-2.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
                   {activeCand.diff
                     .filter((d) => d.field !== "cover")
                     .map((d) => {
@@ -437,7 +437,7 @@ export function MetadataScraperModal({
                                   [d.field]: e.target.value,
                                 }))
                               }
-                              className="h-10 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                              className="h-9.5 w-full rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                             />
                           )}
                         </div>
@@ -471,14 +471,14 @@ export function MetadataScraperModal({
               />
               规范重命名文件
             </label>
-            {applyErr && <span className="text-rose-500">{applyErr}</span>}
+            {applyErr && <span className="text-[var(--status-err)]">{applyErr}</span>}
           </div>
 
           <button
             type="button"
             disabled={applying || !activeCand}
             onClick={handleApply}
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--cta-bg)] px-5 text-[15px] font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)] disabled:opacity-50"
+            className="inline-flex h-10 items-center gap-2 rounded-[6px] bg-[var(--cta-bg)] px-5 text-[15px] font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)] disabled:opacity-50"
           >
             {applying && <Loader2 className="h-4 w-4 animate-spin" />}
             应用封面与信息

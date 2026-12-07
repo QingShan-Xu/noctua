@@ -1319,15 +1319,15 @@ export default function App() {
 
       {/* Floating File Drop Indicator when dragging files outside Local Library view */}
       {isDraggingFiles && navMode !== "library" && (
-        <div className="modal-enter pointer-events-none fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2.5 rounded-2xl border border-[var(--accent)] bg-[var(--bg-surface)] px-5 py-3 shadow-2xl">
-          <BookMarkEmblem spinning className="h-5 w-5 text-[var(--accent)]" />
+        <div className="modal-enter pointer-events-none fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2.5 rounded-[8px] border border-[var(--accent)] bg-[var(--bg-surface)] px-5 py-3 shadow-2xl">
+          <BookMarkEmblem spinning className="h-5 w-5" />
           <span className="text-[15px] font-semibold text-[var(--text-primary)]">
             松手即可将电子书放入本地书库
           </span>
         </div>
       )}
 
-      {/* Floating Transfer Capsule (only when transfers are active and not viewing Transfers page) */}
+      {/* Floating Task Capsule (only when tasks are active and not viewing Downloads page) */}
       {activeTask && navMode !== "transfers" && (
         <button
           type="button"
@@ -1336,16 +1336,16 @@ export default function App() {
             setRightMode(null);
             setNavMode("transfers");
           }}
-          className="fixed right-6 bottom-5 z-40 flex w-72 flex-col gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-left shadow-xl transition-transform hover:-translate-y-0.5"
+          className="fixed right-6 bottom-5 z-40 flex w-72 flex-col gap-2 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-left shadow-xl transition-transform hover:-translate-y-0.5"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
-              <BookMarkEmblem spinning className="h-4 w-4 shrink-0 text-[var(--accent)]" />
-              <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
+              <BookMarkEmblem spinning className="h-4 w-4 shrink-0" />
+              <span className="font-editorial truncate text-sm font-bold text-[var(--text-primary)]">
                 {activeTask.title}
               </span>
             </div>
-            <span className="shrink-0 text-sm font-bold text-[var(--accent)]">
+            <span className="font-ledger shrink-0 text-xs font-bold text-[var(--accent)]">
               {activeTask.percent.toFixed(0)}%
             </span>
           </div>
@@ -1456,9 +1456,9 @@ export default function App() {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`pointer-events-auto rounded-xl px-4 py-2.5 text-[15px] font-semibold shadow-lg ${
+            className={`pointer-events-auto rounded-[6px] px-4 py-2.5 text-[15px] font-semibold shadow-lg ${
               t.isError
-                ? "bg-rose-600 text-white"
+                ? "bg-[var(--status-err)] text-white"
                 : "bg-[var(--cta-bg)] text-[var(--cta-fg)]"
             }`}
           >

@@ -75,16 +75,16 @@ export function KindleSettingsModal({
         role="dialog"
         aria-modal="true"
         aria-label="Kindle 推送配置"
-        className="modal-enter w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-7 shadow-2xl"
+        className="modal-enter w-full max-w-md rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-7 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
-          <h3 className="text-xl font-bold text-[var(--text-primary)]">Kindle 推送配置</h3>
+          <h3 className="font-editorial text-xl font-bold text-[var(--text-primary)]">Kindle 推送配置</h3>
           <button
             type="button"
             aria-label="关闭"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+            className="flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
           >
             <X className="h-5 w-5" />
           </button>
@@ -103,7 +103,7 @@ export function KindleSettingsModal({
                   smtp_security: p.security,
                 }))
               }
-              className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors ${
+              className={`rounded-[5px] px-3 py-1.5 text-sm font-semibold transition-colors ${
                 cfg.smtp_host === p.host
                   ? "bg-[var(--cta-bg)] text-[var(--cta-fg)]"
                   : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
@@ -125,7 +125,7 @@ export function KindleSettingsModal({
               value={cfg.to}
               onChange={(e) => setCfg((p) => ({ ...p, to: e.target.value }))}
               placeholder="name@kindle.com"
-              className="h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 text-[15px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
+              className="h-10 w-full rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 text-[15px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
             />
           </div>
 
@@ -139,7 +139,7 @@ export function KindleSettingsModal({
               value={cfg.from}
               onChange={(e) => setCfg((p) => ({ ...p, from: e.target.value }))}
               placeholder="sender@qq.com"
-              className="h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 text-[15px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
+              className="h-10 w-full rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 text-[15px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
             />
           </div>
 
@@ -150,7 +150,7 @@ export function KindleSettingsModal({
               value={cfg.smtp_host}
               onChange={(e) => setCfg((p) => ({ ...p, smtp_host: e.target.value }))}
               placeholder="SMTP 服务器"
-              className="col-span-5 h-11 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+              className="font-ledger col-span-5 h-10 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
             />
             <input
               type="number"
@@ -158,12 +158,12 @@ export function KindleSettingsModal({
               value={cfg.smtp_port}
               onChange={(e) => setCfg((p) => ({ ...p, smtp_port: Number(e.target.value) }))}
               placeholder="端口"
-              className="col-span-3 h-11 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+              className="font-ledger col-span-3 h-10 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
             />
             <select
               value={cfg.smtp_security || "tls"}
               onChange={(e) => setCfg((p) => ({ ...p, smtp_security: e.target.value }))}
-              className="col-span-4 h-11 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+              className="font-ledger col-span-4 h-10 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
             >
               <option value="tls">TLS</option>
               <option value="starttls">STARTTLS</option>
@@ -179,14 +179,14 @@ export function KindleSettingsModal({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder={bootstrap?.kindle.has_password ? "已保存（留空保持不变）" : "授权码"}
-              className="h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 text-[15px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
+              className="h-10 w-full rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 text-[15px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
             />
           </div>
 
           <button
             type="submit"
             disabled={saving}
-            className="mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--cta-bg)] text-[15px] font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)] disabled:opacity-60"
+            className="mt-2 flex h-10 w-full items-center justify-center gap-2 rounded-[6px] bg-[var(--cta-bg)] text-[15px] font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)] disabled:opacity-60"
           >
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}
             保存

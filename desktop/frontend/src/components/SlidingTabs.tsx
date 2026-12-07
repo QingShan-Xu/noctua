@@ -26,8 +26,8 @@ export function SlidingSegmentedControl<T extends string>({
   options,
   onChange,
   variant = "cta",
-  containerClassName = "flex flex-wrap items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1",
-  buttonClassName = "inline-flex items-center gap-1.5 rounded-md px-3.5 py-1 text-sm font-semibold transition-colors",
+  containerClassName = "flex flex-wrap items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1",
+  buttonClassName = "inline-flex items-center gap-1.5 rounded-[4px] px-3.5 py-1 text-sm font-semibold transition-colors",
 }: SlidingSegmentedControlProps<T>) {
   const pillFillClass =
     variant === "subtle" ? "bg-[var(--bg-subtle)]" : "bg-[var(--cta-bg)]";

@@ -71,7 +71,7 @@ export function LibrarySidebar({
         <div className="scroll-pane flex-1 space-y-6 py-3 pl-3 pr-1">
           {/* Online Catalog */}
           <div>
-            <div className="mb-1.5 px-2.5 text-sm font-semibold text-[var(--text-muted)]">
+            <div className="mb-2 border-b border-[var(--border-subtle)] px-2.5 pb-1.5 text-xs font-semibold tracking-wider text-[var(--text-muted)]">
               在线书城
             </div>
             <nav className="space-y-0.5">
@@ -96,9 +96,9 @@ export function LibrarySidebar({
                     <AnimDownloadBookIcon className="h-4 w-4" />
                   )
                 }
-                label="传输列表"
+                label="下载记录"
                 count={runningTaskCount > 0 ? undefined : historyCount > 0 ? historyCount : undefined}
-                activeBadge={runningTaskCount > 0 ? `传输中 ${runningTaskCount}` : undefined}
+                activeBadge={runningTaskCount > 0 ? `进行中 ${runningTaskCount}` : undefined}
                 active={navMode === "transfers"}
                 onClick={() => onSelectNav("transfers")}
               />
@@ -107,7 +107,7 @@ export function LibrarySidebar({
 
           {/* Local Library */}
           <div>
-            <div className="mb-1.5 px-2.5 text-sm font-semibold text-[var(--text-muted)]">
+            <div className="mb-2 border-b border-[var(--border-subtle)] px-2.5 pb-1.5 text-xs font-semibold tracking-wider text-[var(--text-muted)]">
               本地书库
             </div>
             <nav className="space-y-0.5">
@@ -129,10 +129,10 @@ export function LibrarySidebar({
           <button
             type="button"
             onClick={onOpenAuth}
-            className="flex w-full items-center justify-between gap-2 rounded-lg bg-[var(--bg-surface)] px-2.5 py-2 text-left ring-1 ring-[var(--border-subtle)] transition-colors hover:bg-[var(--bg-hover)]"
+            className="flex w-full items-center justify-between gap-2 rounded-[6px] bg-[var(--bg-surface)] px-2.5 py-2 text-left ring-1 ring-[var(--border-subtle)] transition-colors hover:bg-[var(--bg-hover)]"
           >
             <span className="flex min-w-0 items-center gap-2">
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--cta-bg)] text-sm font-bold text-[var(--cta-fg)]">
+              <span className="font-editorial flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] bg-[var(--cta-bg)] text-sm font-bold text-[var(--cta-fg)]">
                 {(profile?.name || auth.email || "U").slice(0, 1).toUpperCase()}
               </span>
               <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
@@ -140,7 +140,7 @@ export function LibrarySidebar({
               </span>
             </span>
             {remaining && (
-              <span className="shrink-0 rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-sm font-semibold text-[var(--accent)]">
+              <span className="font-ledger shrink-0 rounded-[4px] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-xs font-medium text-[var(--text-secondary)] ring-1 ring-[var(--border-subtle)]">
                 余 {remaining}
               </span>
             )}
@@ -149,7 +149,7 @@ export function LibrarySidebar({
           <button
             type="button"
             onClick={onOpenAuth}
-            className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[var(--cta-bg)] text-[15px] font-semibold text-[var(--cta-fg)] transition-colors hover:bg-[var(--cta-hover)]"
+            className="flex h-10 w-full items-center justify-center gap-2 rounded-[6px] bg-[var(--cta-bg)] text-[15px] font-semibold text-[var(--cta-fg)] transition-colors hover:bg-[var(--cta-hover)]"
           >
             <User className="h-4 w-4" />
             登录 Z-Library
@@ -159,16 +159,16 @@ export function LibrarySidebar({
         <div className="grid grid-cols-2 gap-1.5 pt-0.5">
           <button
             type="button"
-            title={colorScheme === "paper" ? "切换深色墨感" : "切换浅色纸感"}
-            aria-label={colorScheme === "paper" ? "切换深色墨感" : "切换浅色纸感"}
+            title={colorScheme === "paper" ? "切换深色书斋" : "切换浅色绵纸"}
+            aria-label={colorScheme === "paper" ? "切换深色书斋" : "切换浅色绵纸"}
             onClick={onToggleColorScheme}
-            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-sm font-medium whitespace-nowrap text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-sm font-medium whitespace-nowrap text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
           >
             <AnimSunMoonIcon
               scheme={colorScheme}
               className="h-4 w-4 shrink-0 text-[var(--text-secondary)]"
             />
-            <span>{colorScheme === "paper" ? "深色" : "浅色"}</span>
+            <span>{colorScheme === "paper" ? "夜读" : "白昼"}</span>
           </button>
 
           <button
@@ -180,7 +180,7 @@ export function LibrarySidebar({
             }
             aria-label={hasAvailableUpdate ? "设置，发现新版本" : "设置"}
             onClick={onOpenSettings}
-            className="relative inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-sm font-medium whitespace-nowrap text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+            className="relative inline-flex h-9 items-center justify-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-sm font-medium whitespace-nowrap text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
           >
             <AnimSettingsGearIcon className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
             <span>设置</span>
@@ -216,10 +216,10 @@ function SidebarNavItem({
     <button
       type="button"
       onClick={onClick}
-      className={`group relative z-10 flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[15px] font-medium transition-colors ${
+      className={`group relative z-10 flex w-full cursor-pointer items-center justify-between gap-2 rounded-[5px] px-2.5 py-2 text-left text-[15px] font-medium transition-colors ${
         active
           ? "font-semibold text-[var(--text-primary)]"
-          : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]/75 hover:text-[var(--text-primary)]"
       }`}
     >
       {active && (
@@ -227,19 +227,23 @@ function SidebarNavItem({
           layoutId="sidebar-nav-pill"
           transition={PILL_SPRING}
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 -z-10 rounded-lg bg-[var(--bg-surface)] shadow-xs ring-1 ring-[var(--border-subtle)]"
-        />
+          className="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[5px] bg-[var(--bg-surface)] shadow-2xs ring-1 ring-[var(--border-subtle)]"
+        >
+          <span className="absolute inset-y-1.5 left-0 w-[2.5px] rounded-r-full bg-[var(--accent)]" />
+        </motion.span>
       )}
-      <span className="flex min-w-0 items-center gap-2.5">
+      <span className="flex min-w-0 items-center gap-2.5 pl-1">
         <span className={active ? "text-[var(--accent)]" : "text-[var(--text-muted)]"}>{icon}</span>
         <span className="truncate">{label}</span>
       </span>
       {activeBadge ? (
-        <span className="shrink-0 rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-sm font-semibold text-[var(--accent)]">
+        <span className="font-ledger shrink-0 rounded-[4px] bg-[var(--accent-soft)] px-1.5 py-0.5 text-xs font-semibold text-[var(--accent)]">
           {activeBadge}
         </span>
       ) : count !== undefined ? (
-        <span className="shrink-0 text-sm font-medium text-[var(--text-muted)]">{count}</span>
+        <span className="font-ledger shrink-0 text-xs font-medium text-[var(--text-muted)]">
+          {count}
+        </span>
       ) : null}
     </button>
   );

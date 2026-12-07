@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { LayoutGroup, motion } from "motion/react";
 import {
-  Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -12,6 +12,7 @@ import {
   List,
   Loader2,
   RefreshCw,
+  Shuffle,
   Trash2,
   XCircle,
 } from "lucide-react";
@@ -24,22 +25,25 @@ import {
   localCoverUrl,
 } from "../lib/bridge";
 import { bookCoverLayoutId, DESKTOP_EASE } from "../lib/motion";
+import { queryKeys } from "../lib/queryClient";
 import type { HistoryItem, LocalBook, TransferTask, ZLibBook } from "../types";
 import { AnimDownloadBookIcon, AnimLoupeIcon, AnimQuillIcon } from "./AnimatedBookIcons";
 import {
   BookCard,
+  BookCover,
+  BookFrostedDoorSlot,
   BookRow,
   ImportBookCard,
   ImportBookRow,
   type InlineTaskProgress,
 } from "./BookCard";
 import {
-  BookMarkEmblem,
   PageTurnLoader,
   ScanningLoupeBooksVignette,
   SteamingTeaBooksVignette,
 } from "./BookMotion";
 import type { NavMode } from "./LibrarySidebar";
+import { formatBookDescription } from "./RightPanel";
 import { SlidingSegmentedControl } from "./SlidingTabs";
 
 export type DiscoverFilter = "all" | "popular" | "recommended";
@@ -123,7 +127,7 @@ function findRunningOnlineProgress(
   return {
     status: active.status,
     percent: active.percent,
-    label: active.kind === "download" ? "下载中" : "传书中",
+    label: active.kind === "download" ? "下载中" : "发送中",
   };
 }
 
@@ -337,6 +341,25 @@ export function MainStage({
 
   const showImportSlot = libraryFilterText.trim() === "";
 
+  const handleDrawRandomLocal = useCallback(() => {
+    if (filteredLocal.length === 0) return;
+    const pool =
+      filteredLocal.length > 1 && selectedLocalPath
+        ? filteredLocal.filter((b) => b.path !== selectedLocalPath)
+        : filteredLocal;
+    const picked = pool[Math.floor(Math.random() * pool.length)] || filteredLocal[0];
+    if (!picked) return;
+    const key = `local:${picked.path}`;
+    const el = document.querySelector(`[data-shelf-cover="${CSS.escape(key)}"]`);
+    if (el) {
+      const rect = el.getBoundingClientRect();
+      if (rect.top < 56 || rect.bottom > window.innerHeight - 16) {
+        el.scrollIntoView({ block: "center", behavior: "instant" });
+      }
+    }
+    onSelectLocal(picked);
+  }, [filteredLocal, onSelectLocal, selectedLocalPath]);
+
   // 1. Local Library Canvas
   if (navMode === "library") {
     return (
@@ -346,20 +369,30 @@ export function MainStage({
             <h1 className="font-editorial text-2xl font-bold text-[var(--text-primary)]">
               本地藏书
             </h1>
-            <span className="text-[15px] font-medium text-[var(--text-muted)]">
-              {filteredLocal.length} 本
+            <span className="font-ledger text-xs font-medium text-[var(--text-muted)]">
+              已藏 {filteredLocal.length} 册
             </span>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <div className="group flex h-9 items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 focus-within:border-[var(--accent)]">
+          <div className="flex flex-wrap items-center gap-2">
+            {filteredLocal.length > 0 && (
+              <button
+                type="button"
+                onClick={handleDrawRandomLocal}
+                className="inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--accent)]/50 hover:bg-[var(--bg-hover)]"
+              >
+                <Shuffle className="h-3.5 w-3.5 text-[var(--accent)]" />
+                <span>随手抽一册</span>
+              </button>
+            )}
+            <div className="group flex h-9 items-center gap-2 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 focus-within:border-[var(--accent)]">
               <AnimLoupeIcon className="h-4 w-4 text-[var(--text-muted)] group-focus-within:text-[var(--accent)]" />
               <input
                 type="text"
                 value={libraryFilterText}
                 onChange={(e) => setLibraryFilterText(e.target.value)}
                 placeholder="筛选书名或作者…"
-                className="w-48 bg-transparent text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none"
+                className="w-44 bg-transparent text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none"
               />
             </div>
             {onRefreshLibrary && (
@@ -385,7 +418,7 @@ export function MainStage({
               label: fmt || "全部",
             }))}
             containerClassName="flex flex-wrap items-center gap-2"
-            buttonClassName="rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-colors"
+            buttonClassName="rounded-[5px] px-3.5 py-1.5 text-sm font-semibold transition-colors"
           />
         </div>
 
@@ -432,7 +465,7 @@ export function MainStage({
                           <button
                             type="button"
                             onClick={() => onOpenScraper(book)}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                            className="inline-flex h-9 items-center gap-1.5 rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                           >
                             <AnimQuillIcon className="h-4 w-4 text-[var(--accent)]" />
                             匹配信息
@@ -531,14 +564,14 @@ export function MainStage({
               label: f || "全部",
             }))}
             containerClassName="flex flex-wrap items-center gap-2"
-            buttonClassName="rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-colors"
+            buttonClassName="rounded-[5px] px-3.5 py-1.5 text-sm font-semibold transition-colors"
           />
 
           <div className="flex items-center gap-2">
             <select
               value={langFilter}
               onChange={(e) => onLangChange(e.target.value)}
-              className="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm font-medium text-[var(--text-primary)] outline-none"
+              className="h-9 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm font-medium text-[var(--text-primary)] outline-none"
             >
               {LANGUAGES.map((l) => (
                 <option key={l.value} value={l.value}>
@@ -549,7 +582,7 @@ export function MainStage({
             <select
               value={orderFilter}
               onChange={(e) => onOrderChange(e.target.value)}
-              className="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm font-medium text-[var(--text-primary)] outline-none"
+              className="h-9 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm font-medium text-[var(--text-primary)] outline-none"
             >
               {ORDERS.map((o) => (
                 <option key={o.value} value={o.value}>
@@ -561,15 +594,9 @@ export function MainStage({
         </div>
 
         <div className="mb-5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <BookMarkEmblem
-              spinning={searching || searchFetching}
-              className="h-6 w-6 text-[var(--accent)]"
-            />
-            <h1 className="font-editorial text-2xl font-bold text-[var(--text-primary)]">
-              搜索：{searchQuery}
-            </h1>
-          </div>
+          <h1 className="font-editorial text-2xl font-bold text-[var(--text-primary)]">
+            搜索：{searchQuery}
+          </h1>
           <div className="flex items-center gap-2">
             {onRefreshSearch && (
               <RefreshIconButton
@@ -583,7 +610,7 @@ export function MainStage({
         </div>
 
         {searchError && (
-          <div className="mb-5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-[15px] font-medium text-rose-600 dark:text-rose-300">
+          <div className="mb-5 rounded-[6px] border border-[var(--status-err)]/35 bg-[var(--status-err-soft)] px-4 py-3 text-[15px] font-medium text-[var(--status-err)]">
             {searchError}
           </div>
         )}
@@ -684,19 +711,19 @@ export function MainStage({
                   type="button"
                   disabled={searchPage <= 1}
                   onClick={() => onSearchPage(searchPage - 1)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40"
                 >
                   <ChevronLeft className="h-4 w-4" />
                   上一页
                 </button>
-                <span className="text-[15px] font-semibold text-[var(--text-secondary)]">
+                <span className="font-ledger text-sm font-semibold text-[var(--text-secondary)]">
                   {searchPage} / {searchTotalPages}
                 </span>
                 <button
                   type="button"
                   disabled={searchPage >= searchTotalPages}
                   onClick={() => onSearchPage(searchPage + 1)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40"
                 >
                   下一页
                   <ChevronRight className="h-4 w-4" />
@@ -768,10 +795,10 @@ export function MainStage({
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <h1 className="font-editorial text-2xl font-bold text-[var(--text-primary)]">
-              传输列表
+              下载记录
             </h1>
             {runningTasks.length > 0 && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3 py-1 text-sm font-semibold text-[var(--accent)]">
+              <span className="font-ledger inline-flex items-center gap-1.5 rounded-[5px] bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--accent)]">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 {runningTasks.length} 项进行中
               </span>
@@ -787,7 +814,7 @@ export function MainStage({
                 { id: "all", label: "全部", count: null },
                 {
                   id: "active",
-                  label: "正在传输",
+                  label: "正在进行",
                   count: tasks.length > 0 ? tasks.length : null,
                 },
                 {
@@ -802,7 +829,7 @@ export function MainStage({
               <button
                 type="button"
                 onClick={onClearFinishedTasks}
-                className="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-sm font-semibold text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                className="h-9 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-sm font-semibold text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               >
                 清空已完成
               </button>
@@ -827,30 +854,30 @@ export function MainStage({
           animate={{ opacity: 1, x: 0 }}
           transition={{ duration: 0.2, ease: DESKTOP_EASE }}
         >
-        {/* Section A: Active & Recent Session Transfers */}
+        {/* Section A: Active & Recent Session Downloads */}
         {showActiveSection && (
           <section className={showHistorySection ? "mb-7" : ""}>
             {transferTab === "all" && (
               <div className="mb-3 flex items-center justify-between">
                 <h2 className="text-[15px] font-semibold text-[var(--text-secondary)]">
-                  本次传输 ({tasks.length})
+                  本次任务 ({tasks.length})
                 </h2>
               </div>
             )}
 
             {tasks.length === 0 ? (
               <div className="py-6">
-                <SteamingTeaBooksVignette label="当前没有正在进行的传输" />
+                <SteamingTeaBooksVignette label="当前没有正在进行的任务" />
               </div>
             ) : (
-              <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+              <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                 {tasks.map((t) => {
                   const isRunning =
                     t.status === "running" || t.status === "queued";
                   const kindLabel =
                     t.kind === "download"
                       ? "下载"
-                      : t.kind === "weread"
+                      : t.kind === "weread" || t.kind === "download_weread"
                         ? "微信读书"
                         : "Kindle";
 
@@ -865,30 +892,30 @@ export function MainStage({
                             {isRunning ? (
                               <Loader2 className="h-4.5 w-4.5 animate-spin text-[var(--accent)]" />
                             ) : t.status === "completed" ? (
-                              <CheckCircle2 className="h-4.5 w-4.5 text-emerald-500" />
+                              <CheckCircle2 className="h-4.5 w-4.5 text-[var(--status-ok)]" />
                             ) : (
-                              <XCircle className="h-4.5 w-4.5 text-rose-500" />
+                              <XCircle className="h-4.5 w-4.5 text-[var(--status-err)]" />
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2">
-                              <span className="truncate text-[15.5px] font-semibold text-[var(--text-primary)]">
+                              <span className="font-editorial truncate text-[15.5px] font-bold text-[var(--text-primary)]">
                                 {t.title}
                               </span>
-                              <span className="shrink-0 rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 text-sm font-medium text-[var(--text-secondary)]">
+                              <span className="font-ledger shrink-0 rounded-[4px] bg-[var(--bg-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--text-secondary)]">
                                 {kindLabel}
                               </span>
                             </div>
                             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-[var(--text-secondary)]">
                               <span>{t.stage_text || t.status}</span>
                               {t.total > 0 && (
-                                <span className="tabular-nums text-[var(--text-muted)]">
+                                <span className="font-ledger text-xs text-[var(--text-muted)]">
                                   · {formatBytes(t.written)} / {formatBytes(t.total)}
                                 </span>
                               )}
                             </div>
                             {t.error && (
-                              <div className="mt-1 text-sm text-rose-600 dark:text-rose-400">
+                              <div className="mt-1 text-sm text-[var(--status-err)]">
                                 {t.error}
                               </div>
                             )}
@@ -898,13 +925,13 @@ export function MainStage({
                         <div className="flex shrink-0 items-center gap-2">
                           {isRunning && (
                             <>
-                              <span className="text-sm font-semibold tabular-nums text-[var(--accent)]">
+                              <span className="font-ledger text-sm font-semibold text-[var(--accent)]">
                                 {t.percent.toFixed(0)}%
                               </span>
                               <button
                                 type="button"
                                 onClick={() => bridge.cancelTask(t.id)}
-                                className="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 text-sm font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-rose-500"
+                                className="h-9 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 text-sm font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--status-err)]"
                               >
                                 取消
                               </button>
@@ -915,7 +942,7 @@ export function MainStage({
                               <button
                                 type="button"
                                 onClick={() => t.file_path && onOpenBook(t.file_path)}
-                                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--cta-bg)] px-3.5 text-sm font-semibold text-[var(--cta-fg)] hover:opacity-90"
+                                className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-[var(--cta-bg)] px-3.5 text-sm font-semibold text-[var(--cta-fg)] hover:opacity-90"
                               >
                                 <ExternalLink className="h-4 w-4" />
                                 打开阅读
@@ -923,7 +950,7 @@ export function MainStage({
                               <button
                                 type="button"
                                 onClick={() => t.file_path && bridge.revealInFinder(t.file_path)}
-                                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                                className="inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                               >
                                 <FolderOpen className="h-4 w-4" />
                                 定位
@@ -969,7 +996,7 @@ export function MainStage({
                 <SteamingTeaBooksVignette label="暂无下载历史" />
               </div>
             ) : (
-              <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+              <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                 {historyItems.map((item, idx) => {
                   const asBook = historyItemToZLibBook(item);
                   const ref = bookRef(asBook);
@@ -994,15 +1021,14 @@ export function MainStage({
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <span
-                            className={`truncate text-[15.5px] font-semibold ${
+                            className={`font-editorial truncate text-[15.5px] font-bold ${
                               active ? "text-[var(--accent)]" : "text-[var(--text-primary)]"
                             }`}
                           >
                             {item.name}
                           </span>
                           {matched && (
-                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-emerald-500/15 px-2 py-0.5 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
-                              <Check className="h-3.5 w-3.5" />
+                            <span className="ex-libris-stamp font-ledger inline-flex shrink-0 items-center rounded-[4px] px-1.5 py-0.5 text-[11px] font-semibold">
                               已入库
                             </span>
                           )}
@@ -1029,7 +1055,7 @@ export function MainStage({
                         <button
                           type="button"
                           onClick={() => onDeleteHistory(item)}
-                          className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-rose-500"
+                          className="flex h-9 w-9 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--status-err)]"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -1046,19 +1072,29 @@ export function MainStage({
     );
   }
 
-  // 5. Default Discover Shelves ("为你推荐" first, "热门排行" second; 20/section on home, infinite scroll in tabs)
+  // 5. Default Discover Shelves ("今日展台" + "为你推荐" + "热门排行")
+  const spotlightFromRec = discoverFilter === "all" && dedupedRecommended.length > 0;
+  const spotlightBook =
+    discoverFilter === "all"
+      ? (dedupedRecommended[0] ?? dedupedPopular[0] ?? null)
+      : null;
+  const gridRecommended = spotlightFromRec
+    ? dedupedRecommended.slice(1)
+    : dedupedRecommended;
+  const gridPopular =
+    discoverFilter === "all" && !spotlightFromRec && spotlightBook
+      ? dedupedPopular.slice(1)
+      : dedupedPopular;
+
   return (
     <main
       ref={discoverScrollRef}
       className="@container scroll-pane flex-1 bg-[var(--bg-canvas)] py-6 pl-7 pr-5"
     >
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <BookMarkEmblem spinning={feedLoading} className="h-6 w-6 text-[var(--accent)]" />
-          <h1 className="font-editorial text-2xl font-bold text-[var(--text-primary)]">
-            精选书架
-          </h1>
-        </div>
+        <h1 className="font-editorial text-2xl font-bold text-[var(--text-primary)]">
+          精选书架
+        </h1>
         <div className="flex items-center gap-2">
           <SlidingSegmentedControl
             layoutId="discover-filter-pill"
@@ -1096,17 +1132,30 @@ export function MainStage({
           transition={{ duration: 0.22, ease: DESKTOP_EASE }}
           className={discoverFilter === "all" ? "space-y-8" : ""}
         >
+          {spotlightBook && (
+            <BookstoreSpotlightCard
+              book={spotlightBook}
+              localBooks={localBooks}
+              tasks={tasks}
+              selectedOnlineRef={selectedOnlineRef}
+              flyingCoverKey={flyingCoverKey}
+              onSelect={() => onSelectOnline(spotlightBook)}
+              onQuickDownload={() => onQuickDownload(spotlightBook)}
+              onOpenBook={onOpenBook}
+            />
+          )}
+
           {(discoverFilter === "all" || discoverFilter === "recommended") && (
             <BookCollectionSection
               title="为你推荐"
               showHeader={discoverFilter === "all"}
-              books={dedupedRecommended}
+              books={gridRecommended}
               visibleLimit={visibleRecommendedCount}
               infiniteScroll={discoverFilter !== "all"}
               scrollRootRef={discoverScrollRef}
               onLoadMore={handleLoadMoreRecommended}
               onViewAll={
-                discoverFilter === "all" && dedupedRecommended.length > visibleRecommendedCount
+                discoverFilter === "all" && gridRecommended.length > visibleRecommendedCount
                   ? () => onDiscoverFilterChange("recommended")
                   : undefined
               }
@@ -1128,13 +1177,13 @@ export function MainStage({
             <BookCollectionSection
               title="热门排行"
               showHeader={discoverFilter === "all"}
-              books={dedupedPopular}
+              books={gridPopular}
               visibleLimit={visiblePopularCount}
               infiniteScroll={discoverFilter !== "all"}
               scrollRootRef={discoverScrollRef}
               onLoadMore={handleLoadMorePopular}
               onViewAll={
-                discoverFilter === "all" && dedupedPopular.length > visiblePopularCount
+                discoverFilter === "all" && gridPopular.length > visiblePopularCount
                   ? () => onDiscoverFilterChange("popular")
                   : undefined
               }
@@ -1158,6 +1207,175 @@ export function MainStage({
   );
 }
 
+function BookstoreSpotlightCard({
+  book,
+  localBooks,
+  tasks,
+  selectedOnlineRef,
+  flyingCoverKey,
+  onSelect,
+  onQuickDownload,
+  onOpenBook,
+}: {
+  book: ZLibBook;
+  localBooks: LocalBook[];
+  tasks: TransferTask[];
+  selectedOnlineRef?: string;
+  flyingCoverKey?: string;
+  onSelect: () => void;
+  onQuickDownload: () => void;
+  onOpenBook: (path: string) => void;
+}) {
+  const ref = bookRef(book);
+  const shelfKey = ref ? `online:${ref}` : undefined;
+  const opened = Boolean(ref && selectedOnlineRef === ref);
+  const hideCover = opened || (Boolean(shelfKey) && flyingCoverKey === shelfKey);
+
+  const detailQuery = useQuery({
+    queryKey: queryKeys.bookDetail(ref),
+    queryFn: () => bridge.getBookDetail(ref),
+    enabled: Boolean(ref),
+    staleTime: 60 * 60 * 1000,
+  });
+
+  const hydrated = detailQuery.data?.id
+    ? {
+        ...book,
+        ...detailQuery.data,
+        cover: detailQuery.data.cover || book.cover,
+        authors:
+          detailQuery.data.authors && detailQuery.data.authors.length > 0
+            ? detailQuery.data.authors
+            : book.authors,
+      }
+    : book;
+
+  const matched = findMatchingLocalBook(hydrated, localBooks, tasks);
+  const prog = findRunningOnlineProgress(hydrated, tasks);
+  const isRunning = prog?.status === "running" || prog?.status === "queued";
+  const excerpt = formatBookDescription(hydrated.description);
+  const coverSrc = coverProxyUrl(hydrated.cover, "zlib");
+  const metaParts = [
+    cleanAuthorName(hydrated.authors?.[0]) || "未知作者",
+    hydrated.publisher,
+    hydrated.year,
+    hydrated.extension?.toUpperCase(),
+  ].filter(Boolean);
+
+  return (
+    <section
+      onClick={onSelect}
+      className="group cursor-pointer rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 transition-colors hover:border-[var(--border-strong)]"
+    >
+      <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+        <div
+          data-shelf-cover={shelfKey}
+          className="book-3d-wrap relative mx-auto aspect-[5/7] w-28 shrink-0 sm:mx-0 sm:w-32"
+        >
+          {!hideCover && <div className="book-page-edge" />}
+          <div
+            className={`book-3d-cover absolute inset-0 overflow-hidden rounded-[4px] ${
+              hideCover ? "!transform-none !transition-none" : ""
+            }`}
+          >
+            <BookCover
+              eager
+              src={coverSrc}
+              title={hydrated.name}
+              authors={hydrated.authors}
+              className="h-full w-full"
+            />
+            {hideCover && (
+              <BookFrostedDoorSlot
+                src={coverSrc}
+                title={hydrated.name}
+                variant="card"
+                className="absolute inset-0 z-10"
+              />
+            )}
+          </div>
+        </div>
+
+        <div className="flex min-w-0 flex-1 flex-col justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-ledger text-[11px] font-semibold tracking-[0.16em] uppercase text-[var(--accent)]">
+                今日展台 · FEATURED VOLUME
+              </span>
+              {matched && (
+                <span className="ex-libris-stamp font-ledger inline-flex items-center rounded-[4px] px-1.5 py-0.5 text-[11px] font-semibold">
+                  已入库
+                </span>
+              )}
+            </div>
+
+            <h2 className="font-editorial mt-2 line-clamp-2 text-xl leading-snug font-bold text-[var(--text-primary)] sm:text-[22px]">
+              {hydrated.name}
+            </h2>
+
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--text-secondary)]">
+              <span>{metaParts.join(" · ")}</span>
+            </div>
+
+            {excerpt ? (
+              <p className="mt-3 line-clamp-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+                {excerpt}
+              </p>
+            ) : detailQuery.isFetching ? (
+              <div className="mt-3 space-y-1.5">
+                <div className="h-3.5 w-11/12 animate-pulse rounded bg-[var(--bg-subtle)]" />
+                <div className="h-3.5 w-3/4 animate-pulse rounded bg-[var(--bg-subtle)]" />
+              </div>
+            ) : (
+              <p className="mt-3 text-sm text-[var(--text-muted)]">
+                点击展开完整藏书卡，查看出版详情或收入本地书架。
+              </p>
+            )}
+          </div>
+
+          <div
+            className="mt-4 flex flex-wrap items-center gap-2.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={onSelect}
+              className="inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+            >
+              查看藏书卡
+            </button>
+
+            {isRunning ? (
+              <span className="font-ledger inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-[var(--accent-soft)] px-3.5 text-xs font-semibold text-[var(--accent)]">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                {prog?.label || "下载中"} {Math.round(prog?.percent || 0)}%
+              </span>
+            ) : matched ? (
+              <button
+                type="button"
+                onClick={() => onOpenBook(matched.path)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-[var(--cta-bg)] px-4 text-sm font-semibold text-[var(--cta-fg)] transition-colors hover:bg-[var(--cta-hover)]"
+              >
+                <ExternalLink className="h-4 w-4" />
+                打开阅读
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onQuickDownload}
+                className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-[var(--cta-bg)] px-4 text-sm font-semibold text-[var(--cta-fg)] transition-colors hover:bg-[var(--cta-hover)]"
+              >
+                <AnimDownloadBookIcon className="h-4 w-4" />
+                下载
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function RefreshIconButton({
   refreshing,
   label,
@@ -1174,7 +1392,7 @@ function RefreshIconButton({
       aria-label={label}
       disabled={refreshing}
       onClick={onClick}
-      className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-60"
+      className="flex h-9 w-9 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-60"
     >
       <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin text-[var(--accent)]" : ""}`} />
     </button>
@@ -1208,8 +1426,8 @@ function ViewLayoutSwitcher({
           ariaLabel: "列表视图",
         },
       ]}
-      containerClassName="flex items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
-      buttonClassName="flex h-7 w-8 items-center justify-center rounded-md transition-colors"
+      containerClassName="flex items-center gap-0.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
+      buttonClassName="flex h-7 w-8 items-center justify-center rounded-[4px] transition-colors"
     />
   );
 }
@@ -1424,11 +1642,11 @@ function BookCollectionSection({
             <button
               type="button"
               onClick={onLoadMore}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
+              className="inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
             >
               <ChevronDown className="h-4 w-4 text-[var(--text-muted)]" />
               <span>继续加载</span>
-              <span className="font-normal text-[var(--text-muted)]">
+              <span className="font-ledger text-xs font-normal text-[var(--text-muted)]">
                 ({shownBooks.length}/{books.length})
               </span>
             </button>
@@ -1452,8 +1670,8 @@ function OnlineRowActionButton({
 }) {
   if (progress?.status === "running" || progress?.status === "queued") {
     return (
-      <div className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent-soft)] px-3.5 text-sm font-semibold text-[var(--accent)]">
-        <Loader2 className="h-4 w-4 animate-spin" />
+      <div className="font-ledger inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-[var(--accent-soft)] px-3.5 text-xs font-semibold text-[var(--accent)]">
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
         <span>{Math.round(progress.percent)}%</span>
       </div>
     );
@@ -1463,7 +1681,7 @@ function OnlineRowActionButton({
       <button
         type="button"
         onClick={() => onOpenBook(matched.path)}
-        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3.5 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+        className="inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3.5 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
       >
         <ExternalLink className="h-4 w-4 text-[var(--accent)]" />
         打开阅读
@@ -1474,7 +1692,7 @@ function OnlineRowActionButton({
     <button
       type="button"
       onClick={onQuickDownload}
-      className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--cta-bg)] px-3.5 text-sm font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)]"
+      className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-[var(--cta-bg)] px-3.5 text-sm font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)]"
     >
       <AnimDownloadBookIcon className="h-4 w-4" />
       下载

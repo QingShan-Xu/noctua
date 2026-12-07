@@ -33,7 +33,7 @@ export type RightPanelMode =
   | { kind: "local"; book: LocalBook }
   | null;
 
-function formatBookDescription(raw?: string): string {
+export function formatBookDescription(raw?: string): string {
   if (!raw) return "";
   return raw
     .replace(/<br\s*\/?>/gi, "\n")
@@ -48,6 +48,16 @@ function formatBookDescription(raw?: string): string {
     .replace(/\r\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+function formatExLibrisDate(unixSeconds?: number): string {
+  if (!unixSeconds || unixSeconds <= 0) return "";
+  const d = new Date(unixSeconds * 1000);
+  if (Number.isNaN(d.getTime())) return "";
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}.${m}.${day}`;
 }
 
 interface RightPanelProps {
@@ -76,6 +86,67 @@ function mergeBookDetail(base: ZLibBook, full?: ZLibBook | null): ZLibBook {
     size: full.size || base.size,
     year: full.year || base.year,
   };
+}
+
+interface ColophonRow {
+  label: string;
+  value: string;
+  mono?: boolean;
+}
+
+function ColophonLedger({ rows }: { rows: ColophonRow[] }) {
+  if (rows.length === 0) return null;
+  return (
+    <div className="space-y-2 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
+      <div className="font-ledger mb-2 border-b border-[var(--border-subtle)] pb-1.5 text-[11px] font-medium tracking-[0.14em] uppercase text-[var(--text-muted)]">
+        COLOPHON · 书目档案
+      </div>
+      {rows.map((row) => (
+        <div key={row.label} className="flex items-baseline justify-between text-[13px]">
+          <span className="shrink-0 text-[var(--text-muted)]">{row.label}</span>
+          <span className="colophon-leader" aria-hidden="true" />
+          <span
+            className={`max-w-[62%] truncate text-right text-[var(--text-primary)] ${
+              row.mono ? "font-ledger text-xs" : "font-medium"
+            }`}
+            title={row.value}
+          >
+            {row.value}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ExLibrisSealStamp({ dateLabel }: { dateLabel?: string }) {
+  return (
+    <span className="ex-libris-stamp font-ledger inline-flex items-center gap-1.5 rounded-[4px] px-2.5 py-1 text-xs font-semibold">
+      <svg
+        viewBox="0 0 16 16"
+        fill="none"
+        className="h-3.5 w-3.5 shrink-0"
+        aria-hidden="true"
+      >
+        <rect
+          x="1.75"
+          y="1.75"
+          width="12.5"
+          height="12.5"
+          rx="1.5"
+          stroke="currentColor"
+          strokeWidth="1.25"
+        />
+        <path
+          d="M5 5.2h6M8 5.2v5.6M5.4 10.8h5.2"
+          stroke="currentColor"
+          strokeWidth="1.25"
+          strokeLinecap="round"
+        />
+      </svg>
+      <span>{dateLabel ? `已入藏 · ${dateLabel}` : "已入藏"}</span>
+    </span>
+  );
 }
 
 export function RightPanel({
@@ -150,9 +221,6 @@ export function RightPanel({
   const onlineDesc = formatBookDescription(detailBook?.description);
   const localDesc = mode?.kind === "local" ? formatBookDescription(mode.book.description) : "";
   const onlineISBN = detailBook?.isbn_13 || detailBook?.isbn_10 || detailBook?.isbn || "";
-  const hasOnlineMeta = Boolean(
-    detailBook && (detailBook.publisher || onlineISBN || detailBook.language || detailBook.pages),
-  );
   const onlineDownloadTask = findOnlineTask(onlineRef, ["download"]);
   const onlineWeReadTask = matchedLocal
     ? findLocalTask(matchedLocal.path, ["weread", "download_weread"])
@@ -175,6 +243,44 @@ export function RightPanel({
       : `local:${mode.book.path}`;
   const isCoverHidden = Boolean(coverKey && hiddenCoverKey === coverKey);
 
+  const onlineColophonRows: ColophonRow[] = detailBook
+    ? [
+        detailBook.extension
+          ? { label: "格式", value: detailBook.extension.toUpperCase(), mono: true }
+          : null,
+        detailBook.size ? { label: "文件大小", value: detailBook.size, mono: true } : null,
+        detailBook.year ? { label: "出版年份", value: detailBook.year, mono: true } : null,
+        detailBook.publisher ? { label: "出版社", value: detailBook.publisher } : null,
+        detailBook.language ? { label: "语言", value: detailBook.language } : null,
+        detailBook.pages ? { label: "页数", value: detailBook.pages, mono: true } : null,
+        onlineISBN ? { label: "ISBN", value: onlineISBN, mono: true } : null,
+        matchedLocal?.mod_time
+          ? { label: "入藏日期", value: formatExLibrisDate(matchedLocal.mod_time), mono: true }
+          : null,
+      ].filter((r): r is ColophonRow => Boolean(r && r.value))
+    : [];
+
+  const localColophonRows: ColophonRow[] =
+    mode?.kind === "local"
+      ? [
+          mode.book.format
+            ? { label: "格式", value: mode.book.format, mono: true }
+            : null,
+          { label: "文件大小", value: formatBytes(mode.book.size), mono: true },
+          mode.book.mod_time
+            ? { label: "入藏日期", value: formatExLibrisDate(mode.book.mod_time), mono: true }
+            : null,
+          mode.book.publisher ? { label: "出版社", value: mode.book.publisher } : null,
+          mode.book.published
+            ? { label: "出版日期", value: mode.book.published, mono: true }
+            : null,
+          mode.book.isbn ? { label: "ISBN", value: mode.book.isbn, mono: true } : null,
+          mode.book.file_name
+            ? { label: "文件", value: mode.book.file_name, mono: true }
+            : null,
+        ].filter((r): r is ColophonRow => Boolean(r && r.value))
+      : [];
+
   return (
     <AnimatePresence>
       {mode && (
@@ -183,9 +289,8 @@ export function RightPanel({
           className="absolute inset-0 z-30 flex justify-end"
           aria-modal="true"
           role="dialog"
-          aria-label={mode.kind === "online" ? "书籍详情" : "本地书籍"}
+          aria-label={mode.kind === "online" ? "书籍详情" : "本地藏书"}
         >
-          {/* Subtle non-jarring backdrop over the untouched shelf grid */}
           <motion.div
             key="right-panel-backdrop"
             initial={{ opacity: 0 }}
@@ -193,10 +298,9 @@ export function RightPanel({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18, ease: "easeOut" }}
             onClick={onClose}
-            className="absolute inset-0 bg-black/18 dark:bg-black/42"
+            className="absolute inset-0 bg-black/22 dark:bg-black/48"
           />
 
-          {/* Floating Right Overlay Drawer (anchored at x:0 for 0.0px cover flight alignment) */}
           <motion.aside
             key="right-panel-aside"
             initial={{ opacity: 0 }}
@@ -210,17 +314,19 @@ export function RightPanel({
           >
             {mode.kind === "online" && detailBook ? (
               <>
-                <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
+                <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5">
                   <div className="flex items-center gap-2">
-                    <h2 className="text-base font-bold text-[var(--text-primary)]">书籍详情</h2>
-                    {loadingDetail && <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />}
+                    <span className="font-ledger text-xs font-semibold tracking-[0.12em] uppercase text-[var(--text-muted)]">
+                      BOOK CARD · 书籍详情
+                    </span>
+                    {loadingDetail && <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" />}
                   </div>
                   <button
                     ref={closeBtnRef}
                     type="button"
                     aria-label="关闭"
                     onClick={onClose}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                    className="flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -277,25 +383,22 @@ export function RightPanel({
                         )}
                       </div>
 
-                      <div className="mt-3 flex flex-wrap gap-2">
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
                         {matchedLocal && (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2.5 py-1 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
-                            <Check className="h-3.5 w-3.5 stroke-[2.5]" />
-                            已在本地书库
-                          </span>
+                          <ExLibrisSealStamp dateLabel={formatExLibrisDate(matchedLocal.mod_time)} />
                         )}
                         {detailBook.extension && (
-                          <span className="rounded-md bg-[var(--bg-subtle)] px-2.5 py-1 text-sm font-semibold text-[var(--text-primary)]">
+                          <span className="font-ledger rounded-[4px] bg-[var(--bg-subtle)] px-2 py-0.5 text-xs font-semibold text-[var(--text-primary)]">
                             {detailBook.extension.toUpperCase()}
                           </span>
                         )}
                         {detailBook.size && (
-                          <span className="rounded-md bg-[var(--bg-subtle)] px-2.5 py-1 text-sm font-medium text-[var(--text-secondary)]">
+                          <span className="font-ledger rounded-[4px] bg-[var(--bg-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--text-secondary)]">
                             {detailBook.size}
                           </span>
                         )}
                         {detailBook.year && (
-                          <span className="rounded-md bg-[var(--bg-subtle)] px-2.5 py-1 text-sm font-medium text-[var(--text-secondary)]">
+                          <span className="font-ledger rounded-[4px] bg-[var(--bg-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--text-secondary)]">
                             {detailBook.year}
                           </span>
                         )}
@@ -309,7 +412,7 @@ export function RightPanel({
                           <button
                             type="button"
                             onClick={() => onOpenBook(matchedLocal.path)}
-                            className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--cta-bg)] text-[15px] font-semibold text-[var(--cta-fg)] transition-colors hover:bg-[var(--cta-hover)]"
+                            className="flex h-10 flex-1 items-center justify-center gap-2 rounded-[6px] bg-[var(--cta-bg)] text-[15px] font-semibold text-[var(--cta-fg)] transition-colors hover:bg-[var(--cta-hover)]"
                           >
                             <ExternalLink className="h-4 w-4" />
                             打开阅读
@@ -319,7 +422,7 @@ export function RightPanel({
                             title="在 Finder 中定位"
                             aria-label="在 Finder 中定位"
                             onClick={() => bridge.revealInFinder(matchedLocal.path).catch(() => {})}
-                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                           >
                             <FolderOpen className="h-4 w-4" />
                           </button>
@@ -336,7 +439,7 @@ export function RightPanel({
                         />
                       )}
 
-                      <div className="grid grid-cols-2 gap-2.5">
+                      <div className="grid grid-cols-2 gap-2">
                         <ProgressActionButton
                           task={onlineWeReadTask}
                           idleIcon={<Smartphone className="h-4 w-4 text-[var(--accent)]" />}
@@ -365,44 +468,15 @@ export function RightPanel({
                     </div>
 
                     {onlineDesc && (
-                      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4 text-sm leading-relaxed whitespace-pre-line text-[var(--text-secondary)]">
+                      <div className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4 text-sm leading-[1.72] whitespace-pre-line text-[var(--text-secondary)]">
                         {onlineDesc}
                       </div>
                     )}
 
-                    {hasOnlineMeta && (
-                      <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4 text-sm">
-                        {detailBook.publisher && (
-                          <div className="flex justify-between gap-2">
-                            <span className="text-[var(--text-muted)]">出版社</span>
-                            <span className="text-right font-medium text-[var(--text-primary)]">
-                              {detailBook.publisher}
-                            </span>
-                          </div>
-                        )}
-                        {onlineISBN && (
-                          <div className="flex justify-between gap-2">
-                            <span className="text-[var(--text-muted)]">ISBN</span>
-                            <span className="font-mono text-[var(--text-primary)]">{onlineISBN}</span>
-                          </div>
-                        )}
-                        {detailBook.language && (
-                          <div className="flex justify-between gap-2">
-                            <span className="text-[var(--text-muted)]">语言</span>
-                            <span className="text-[var(--text-primary)]">{detailBook.language}</span>
-                          </div>
-                        )}
-                        {detailBook.pages && (
-                          <div className="flex justify-between gap-2">
-                            <span className="text-[var(--text-muted)]">页数</span>
-                            <span className="text-[var(--text-primary)]">{detailBook.pages}</span>
-                          </div>
-                        )}
-                      </div>
-                    )}
+                    <ColophonLedger rows={onlineColophonRows} />
 
-                    {loadingDetail && !onlineDesc && !hasOnlineMeta && (
-                      <div className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
+                    {loadingDetail && !onlineDesc && onlineColophonRows.length === 0 && (
+                      <div className="space-y-2.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
                         <div className="h-3.5 w-3/4 animate-pulse rounded bg-[var(--bg-subtle)]" />
                         <div className="h-3.5 w-full animate-pulse rounded bg-[var(--bg-subtle)]" />
                         <div className="h-3.5 w-2/3 animate-pulse rounded bg-[var(--bg-subtle)]" />
@@ -413,8 +487,10 @@ export function RightPanel({
               </>
             ) : mode.kind === "local" ? (
               <>
-                <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
-                  <h2 className="text-base font-bold text-[var(--text-primary)]">本地书籍</h2>
+                <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5">
+                  <span className="font-ledger text-xs font-semibold tracking-[0.12em] uppercase text-[var(--text-muted)]">
+                    EX LIBRIS · 本地藏书
+                  </span>
                   <div className="flex items-center gap-1.5">
                     {confirmDeletePath === mode.book.path ? (
                       <>
@@ -424,14 +500,14 @@ export function RightPanel({
                             setConfirmDeletePath(null);
                             onDeleteLocal(mode.book);
                           }}
-                          className="rounded-lg bg-rose-600 px-2.5 py-1 text-sm font-semibold text-white hover:bg-rose-700"
+                          className="rounded-[6px] bg-[var(--status-err)] px-2.5 py-1 text-sm font-semibold text-white hover:opacity-90"
                         >
                           确认删除
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeletePath(null)}
-                          className="rounded-lg px-2 py-1 text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+                          className="rounded-[6px] px-2 py-1 text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
                         >
                           取消
                         </button>
@@ -442,7 +518,7 @@ export function RightPanel({
                         title="删除文件"
                         aria-label="删除文件"
                         onClick={() => setConfirmDeletePath(mode.book.path)}
-                        className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-rose-500"
+                        className="flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--status-err)]"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -452,7 +528,7 @@ export function RightPanel({
                       type="button"
                       aria-label="关闭"
                       onClick={onClose}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                      className="flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                     >
                       <X className="h-4 w-4" />
                     </button>
@@ -497,11 +573,12 @@ export function RightPanel({
                       <p className="mt-1 text-[15px] font-medium text-[var(--text-secondary)]">
                         {mode.book.authors?.join("、") || "未知作者"}
                       </p>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <span className="rounded-md bg-[var(--bg-subtle)] px-2.5 py-1 text-sm font-semibold text-[var(--text-primary)]">
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <ExLibrisSealStamp dateLabel={formatExLibrisDate(mode.book.mod_time)} />
+                        <span className="font-ledger rounded-[4px] bg-[var(--bg-subtle)] px-2 py-0.5 text-xs font-semibold text-[var(--text-primary)]">
                           {mode.book.format}
                         </span>
-                        <span className="rounded-md bg-[var(--bg-subtle)] px-2.5 py-1 text-sm font-medium text-[var(--text-secondary)]">
+                        <span className="font-ledger rounded-[4px] bg-[var(--bg-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--text-secondary)]">
                           {formatBytes(mode.book.size)}
                         </span>
                       </div>
@@ -518,11 +595,11 @@ export function RightPanel({
                         onClick={() => onSendLocalWeRead(mode.book.path)}
                       />
 
-                      <div className="grid grid-cols-2 gap-2.5">
+                      <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
                           onClick={() => onOpenScraper(mode.book)}
-                          className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                          className="flex h-9.5 items-center justify-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                         >
                           <AnimQuillIcon className="h-4 w-4 text-[var(--accent)]" />
                           匹配信息
@@ -538,7 +615,7 @@ export function RightPanel({
                         <button
                           type="button"
                           onClick={() => onOpenBook(mode.book.path)}
-                          className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                          className="flex h-9.5 items-center justify-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                         >
                           <ExternalLink className="h-4 w-4 text-[var(--text-secondary)]" />
                           打开阅读
@@ -546,7 +623,7 @@ export function RightPanel({
                         <button
                           type="button"
                           onClick={() => bridge.revealInFinder(mode.book.path).catch(() => {})}
-                          className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                          className="flex h-9.5 items-center justify-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                         >
                           <FolderOpen className="h-4 w-4 text-[var(--text-secondary)]" />
                           Finder
@@ -555,28 +632,12 @@ export function RightPanel({
                     </div>
 
                     {localDesc && (
-                      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4 text-sm leading-relaxed whitespace-pre-line text-[var(--text-secondary)]">
+                      <div className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4 text-sm leading-[1.72] whitespace-pre-line text-[var(--text-secondary)]">
                         {localDesc}
                       </div>
                     )}
 
-                    <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4 text-sm">
-                      {mode.book.publisher && (
-                        <div className="flex justify-between gap-2">
-                          <span className="text-[var(--text-muted)]">出版社</span>
-                          <span className="text-[var(--text-primary)]">{mode.book.publisher}</span>
-                        </div>
-                      )}
-                      {mode.book.isbn && (
-                        <div className="flex justify-between gap-2">
-                          <span className="text-[var(--text-muted)]">ISBN</span>
-                          <span className="font-mono text-[var(--text-primary)]">{mode.book.isbn}</span>
-                        </div>
-                      )}
-                      <div className="truncate text-sm text-[var(--text-muted)]">
-                        {mode.book.file_name}
-                      </div>
-                    </div>
+                    <ColophonLedger rows={localColophonRows} />
                   </motion.div>
                 </div>
               </>
@@ -612,10 +673,10 @@ function ProgressActionButton({
     const pct = Math.max(6, Math.min(100, task.percent || 0));
     return (
       <div
-        className={`relative flex w-full items-center justify-center overflow-hidden rounded-xl font-semibold ${
+        className={`relative flex w-full items-center justify-center overflow-hidden rounded-[6px] font-semibold ${
           primary
-            ? "h-11 bg-[var(--cta-bg)] text-[15px] text-[var(--cta-fg)]"
-            : "h-10 border border-[var(--accent)]/40 bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)]"
+            ? "h-10 bg-[var(--cta-bg)] text-[15px] text-[var(--cta-fg)]"
+            : "h-9.5 border border-[var(--accent)]/40 bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)]"
         }`}
       >
         <div
@@ -624,8 +685,8 @@ function ProgressActionButton({
           }`}
           style={{ width: `${pct}%` }}
         />
-        <span className="relative z-10 inline-flex items-center gap-1.5">
-          <Loader2 className="h-4 w-4 animate-spin" />
+        <span className="font-ledger relative z-10 inline-flex items-center gap-1.5 text-xs">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
           {runningLabel} {Math.round(pct)}%
         </span>
       </div>
@@ -637,10 +698,10 @@ function ProgressActionButton({
       <button
         type="button"
         onClick={onClick}
-        className={`flex w-full items-center justify-center gap-1.5 rounded-xl font-semibold transition-colors ${
+        className={`flex w-full items-center justify-center gap-1.5 rounded-[6px] font-semibold transition-colors ${
           primary
-            ? "h-11 bg-emerald-600 text-[15px] text-white hover:bg-emerald-700"
-            : "h-10 border border-emerald-500/40 bg-emerald-500/10 text-sm text-emerald-700 hover:bg-emerald-500/18 dark:text-emerald-300"
+            ? "h-10 bg-[var(--status-ok)] text-[15px] text-white hover:opacity-90"
+            : "h-9.5 border border-[var(--status-ok)]/40 bg-[var(--status-ok-soft)] text-sm text-[var(--status-ok)] hover:opacity-90"
         }`}
       >
         <Check className="h-4 w-4 stroke-[2.5]" />
@@ -653,10 +714,10 @@ function ProgressActionButton({
     <button
       type="button"
       onClick={onClick}
-      className={`flex w-full items-center justify-center gap-2 rounded-xl font-semibold transition-colors ${
+      className={`flex w-full items-center justify-center gap-2 rounded-[6px] font-semibold transition-colors ${
         primary
-          ? "h-11 bg-[var(--cta-bg)] text-[15px] text-[var(--cta-fg)] hover:bg-[var(--cta-hover)]"
-          : "h-10 border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+          ? "h-10 bg-[var(--cta-bg)] text-[15px] text-[var(--cta-fg)] hover:bg-[var(--cta-hover)]"
+          : "h-9.5 border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-sm text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
       }`}
     >
       {idleIcon}

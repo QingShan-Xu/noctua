@@ -63,7 +63,7 @@ func main() {
 			Backdrop:                application.MacBackdropTranslucent,
 			TitleBar:                application.MacTitleBarHiddenInset,
 		},
-		BackgroundColour: application.NewRGB(243, 241, 236),
+		BackgroundColour: application.NewRGB(239, 236, 228),
 		URL:              "/",
 	})
 	win.OnWindowEvent(events.Mac.WindowFileDraggingEntered, func(_ *application.WindowEvent) {

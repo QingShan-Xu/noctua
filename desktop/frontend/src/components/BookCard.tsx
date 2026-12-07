@@ -1,18 +1,18 @@
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
-import { Check, ExternalLink, Plus } from "lucide-react";
+import { ExternalLink, Plus } from "lucide-react";
 import { COVER_FLIGHT_POINTER, DESKTOP_EASE } from "../lib/motion";
 import { AnimDownloadBookIcon, AnimQuillIcon } from "./AnimatedBookIcons";
 import { BookmarkRibbon, PlusBookplateIllustration } from "./BookMotion";
 import type { TransferTask } from "../types";
 
 const CLOTH_PALETTES = [
-  "from-stone-700 to-stone-900 text-stone-50",
-  "from-slate-700 to-slate-900 text-slate-50",
-  "from-amber-800 to-stone-900 text-amber-50",
-  "from-emerald-800 to-stone-900 text-emerald-50",
-  "from-indigo-900 to-slate-950 text-indigo-50",
-  "from-rose-900 to-stone-950 text-rose-50",
+  "bg-[#53291E] text-[#F3EDE2]",
+  "bg-[#27372D] text-[#F3EDE2]",
+  "bg-[#243240] text-[#F3EDE2]",
+  "bg-[#3E2A1E] text-[#F3EDE2]",
+  "bg-[#594122] text-[#F3EDE2]",
+  "bg-[#2B2723] text-[#F3EDE2]",
 ];
 
 function paletteFor(title: string): string {
@@ -56,7 +56,7 @@ export function BookCover({
 
   return (
     <div
-      className={`book-cover-frame relative overflow-hidden rounded-[6px] bg-[var(--bg-subtle)] ${className}`}
+      className={`book-cover-frame relative overflow-hidden rounded-[4px] bg-[var(--bg-subtle)] ${className}`}
     >
       {showImage ? (
         oddAspect ? (
@@ -75,7 +75,7 @@ export function BookCover({
               loading={imgLoading}
               decoding={imgDecoding}
               onError={() => setFailed(true)}
-              className="relative z-10 max-h-[88%] max-w-[88%] rounded-[3px] object-contain shadow-md"
+              className="relative z-10 max-h-[88%] max-w-[88%] rounded-[2px] object-contain shadow-md"
             />
           </div>
         ) : (
@@ -101,13 +101,33 @@ export function BookCover({
         )
       ) : (
         <div
-          className={`absolute inset-0 flex flex-col justify-between bg-gradient-to-br p-3 ${paletteFor(title)}`}
+          className={`book-cloth-weave absolute inset-0 flex flex-col justify-between p-3.5 ${paletteFor(
+            title,
+          )}`}
         >
-          <div className="my-auto line-clamp-4 text-[15px] leading-snug font-bold tracking-tight">
+          {/* Spine hinge groove & fine inner gilt border */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-2 w-px bg-black/25"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-[7px] rounded-[2px] border border-[#F3EDE2]/22"
+          />
+
+          <div className="relative z-10 flex items-center justify-between pt-0.5 pl-1 opacity-60">
+            <span className="font-ledger text-[9px] tracking-[0.2em] uppercase">FOLIO</span>
+            <span className="h-1 w-1 rotate-45 bg-current" />
+          </div>
+
+          <div className="font-editorial relative z-10 my-auto line-clamp-4 pl-1 text-[15px] leading-snug font-bold">
             {title || "Untitled"}
           </div>
-          <div className="truncate text-sm opacity-80">
-            {authors?.join("、") || "Noctua"}
+
+          <div className="relative z-10 border-t border-[#F3EDE2]/20 pt-1.5 pl-1">
+            <div className="truncate text-xs opacity-80">
+              {authors?.join("、") || "Noctua"}
+            </div>
           </div>
         </div>
       )}
@@ -122,7 +142,7 @@ interface BookFrostedDoorSlotProps {
   className?: string;
 }
 
-function BookFrostedDoorSlot({
+export function BookFrostedDoorSlot({
   src,
   title,
   variant = "card",
@@ -142,7 +162,7 @@ function BookFrostedDoorSlot({
       data-frosted-door="true"
       aria-hidden="true"
       className={`book-frosted-door h-full w-full ${
-        isCard ? "rounded-[6px]" : "rounded-[4px]"
+        isCard ? "rounded-[4px]" : "rounded-[3px]"
       } ${className || "relative"}`}
     >
       {/* Under-glass diffused color ghost */}
@@ -158,7 +178,7 @@ function BookFrostedDoorSlot({
       ) : (
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-0 scale-110 bg-gradient-to-br opacity-50 blur-md ${paletteFor(
+          className={`pointer-events-none absolute inset-0 scale-110 opacity-55 blur-md ${paletteFor(
             title,
           )}`}
         />
@@ -185,7 +205,7 @@ function BookFrostedDoorSlot({
         <>
           <div
             aria-hidden="true"
-            className="book-frosted-door-inset pointer-events-none absolute inset-[6px] rounded-[3px]"
+            className="book-frosted-door-inset pointer-events-none absolute inset-[6px] rounded-[2px]"
           />
           <div
             aria-hidden="true"
@@ -263,6 +283,7 @@ export function BookCard({
   const isRunning =
     taskProgress?.status === "running" || taskProgress?.status === "queued";
   const hideCover = isOpenedInDrawer || isCoverHidden;
+  const subLabel = subtitle || authors?.join("、") || "未知作者";
 
   return (
     <div
@@ -271,7 +292,7 @@ export function BookCard({
       style={staggerStyle}
       className={`${
         skipEntryAnimation ? "" : "book-shelf-item"
-      } group flex cursor-pointer flex-col rounded-xl p-2.5 transition-colors ${
+      } group flex cursor-pointer flex-col rounded-[6px] p-2.5 transition-colors ${
         active
           ? "bg-[var(--bg-subtle)] ring-1 ring-[var(--border-strong)]"
           : "hover:bg-[var(--bg-subtle)]/75"
@@ -285,7 +306,7 @@ export function BookCard({
         {!hideCover && <div className="book-page-edge" />}
 
         <div
-          className={`book-3d-cover absolute inset-0 overflow-hidden rounded-[6px] ${
+          className={`book-3d-cover absolute inset-0 overflow-hidden rounded-[4px] ${
             hideCover ? "!transform-none !transition-none" : ""
           }`}
         >
@@ -321,35 +342,31 @@ export function BookCard({
             />
           )}
 
-          {active && !hideCover && <BookmarkRibbon />}
-
-          {!hideCover && (badge || inLibrary) && (
-            <div className="pointer-events-none absolute top-2 left-2 flex flex-wrap items-center gap-1">
-              {badge && (
-                <span className="rounded-md bg-zinc-900/76 px-2 py-0.5 text-sm font-semibold text-stone-100 ring-1 ring-white/15 backdrop-blur-md">
-                  {badge}
-                </span>
-              )}
-              {inLibrary && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-zinc-900/78 px-2 py-0.5 text-sm font-medium text-stone-100 ring-1 ring-white/15 backdrop-blur-md">
-                  <Check className="h-3.5 w-3.5 stroke-[2.6] text-emerald-400" />
-                  已入库
-                </span>
-              )}
-            </div>
-          )}
+          {/* Active book ribbon or quiet in-library terracotta bookmark corner */}
+          {!hideCover &&
+            (active ? (
+              <BookmarkRibbon />
+            ) : inLibrary ? (
+              <svg
+                viewBox="0 0 12 18"
+                aria-label="已入库"
+                className="pointer-events-none absolute top-0 right-2.5 z-10 h-4 w-2.5 drop-shadow-xs"
+              >
+                <path d="M0 0h12v18l-6-4-6 4V0z" fill="var(--accent)" />
+              </svg>
+            ) : null)}
 
           {isRunning ? (
             <div
               onClick={(e) => e.stopPropagation()}
-              className="absolute right-2 bottom-2 left-2 flex h-9 items-center justify-center overflow-hidden rounded-lg bg-[var(--cta-bg)]/94 text-sm font-semibold text-[var(--cta-fg)] shadow-lg backdrop-blur-xs"
+              className="font-ledger absolute right-2 bottom-2 left-2 flex h-9 items-center justify-center overflow-hidden rounded-[5px] bg-[var(--cta-bg)]/94 text-xs font-semibold text-[var(--cta-fg)] shadow-lg backdrop-blur-xs"
             >
               <div
-                className="absolute inset-y-0 left-0 bg-[var(--accent)]/60 transition-all duration-200"
+                className="absolute inset-y-0 left-0 bg-[var(--accent)]/65 transition-all duration-200"
                 style={{ width: `${Math.max(8, Math.min(100, taskProgress?.percent || 0))}%` }}
               />
               <span className="relative z-10">
-                {taskProgress?.label || "传输中"} {Math.round(taskProgress?.percent || 0)}%
+                {taskProgress?.label || "下载中"} {Math.round(taskProgress?.percent || 0)}%
               </span>
             </div>
           ) : (
@@ -361,7 +378,7 @@ export function BookCard({
                   e.stopPropagation();
                   onPrimaryAction();
                 }}
-                className="absolute right-2 bottom-2 left-2 flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[var(--cta-bg)]/92 text-sm font-semibold text-[var(--cta-fg)] opacity-0 shadow-lg backdrop-blur-xs transition-all duration-150 group-hover:opacity-100 hover:bg-[var(--cta-bg)]"
+                className="absolute right-2 bottom-2 left-2 flex h-9 items-center justify-center gap-1.5 rounded-[5px] bg-[var(--cta-bg)]/92 text-sm font-semibold text-[var(--cta-fg)] opacity-0 shadow-lg backdrop-blur-xs transition-all duration-150 group-hover:opacity-100 hover:bg-[var(--cta-bg)]"
               >
                 {primaryKind === "scrape" ? (
                   <AnimQuillIcon className="h-4 w-4" />
@@ -379,15 +396,22 @@ export function BookCard({
 
       <div className="mt-2.5 min-w-0">
         <h3
-          className={`truncate text-[15px] leading-[1.4] font-semibold ${
+          className={`font-editorial truncate text-[15px] leading-[1.4] font-bold ${
             active ? "text-[var(--accent)]" : "text-[var(--text-primary)]"
           }`}
         >
           {title}
         </h3>
-        <p className="mt-0.5 truncate text-sm leading-[1.4] text-[var(--text-secondary)]">
-          {subtitle || authors?.join("、") || "未知作者"}
-        </p>
+        <div className="mt-0.5 flex items-baseline justify-between gap-2">
+          <p className="min-w-0 truncate text-sm leading-[1.4] text-[var(--text-secondary)]">
+            {subLabel}
+          </p>
+          {badge && (
+            <span className="font-ledger shrink-0 text-[11px] font-medium tracking-wide uppercase text-[var(--text-muted)]">
+              {badge}
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -402,7 +426,6 @@ interface ImportBookCardProps {
 
 /**
  * Empty-state dashed '+' book sitting on the shelf baseline.
- * Hovering or dragging files over the window swings the dashed linen cover open.
  */
 export function ImportBookCard({
   onImport,
@@ -420,7 +443,7 @@ export function ImportBookCard({
           ? undefined
           : { animationDelay: `${Math.min(staggerIndex * 25, 220)}ms` }
       }
-      className={`${skipEntryAnimation ? "" : "book-shelf-item"} group flex cursor-pointer flex-col rounded-xl p-2.5 text-left transition-colors hover:bg-[var(--bg-subtle)]/75 ${
+      className={`${skipEntryAnimation ? "" : "book-shelf-item"} group flex cursor-pointer flex-col rounded-[6px] p-2.5 text-left transition-colors hover:bg-[var(--bg-subtle)]/75 ${
         isDragging ? "ghost-book-welcoming bg-[var(--accent-soft)]" : ""
       }`}
     >
@@ -429,23 +452,18 @@ export function ImportBookCard({
         transition={{ duration: 0.26, ease: DESKTOP_EASE }}
         className="ghost-book-wrap relative aspect-[5/7] w-full shrink-0"
       >
-        {/* Back inner paper sheets that fan out smoothly on hover/drag */}
-        <div className="ghost-book-sheet-2 pointer-events-none absolute top-1.5 right-0 bottom-1.5 left-3 rounded-r-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80" />
-        <div className="ghost-book-sheet-1 pointer-events-none absolute top-1 right-0.5 bottom-1 left-2 rounded-r-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]" />
+        <div className="ghost-book-sheet-2 pointer-events-none absolute top-1.5 right-0 bottom-1.5 left-3 rounded-r-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80" />
+        <div className="ghost-book-sheet-1 pointer-events-none absolute top-1 right-0.5 bottom-1 left-2 rounded-r-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]" />
 
-        {/* Dashed front linen cover */}
-        <div className="ghost-book-cover absolute inset-0 flex flex-col items-center justify-center rounded-[6px] border-[1.5px] border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)]/60 group-hover:border-[var(--accent)] group-hover:bg-[var(--bg-surface)] group-hover:shadow-md">
-          {/* Spine hinge groove */}
+        <div className="ghost-book-cover absolute inset-0 flex flex-col items-center justify-center rounded-[4px] border-[1.5px] border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)]/60 group-hover:border-[var(--accent)] group-hover:bg-[var(--bg-surface)] group-hover:shadow-md">
           <div className="pointer-events-none absolute inset-y-2 left-2.5 w-px bg-[var(--border-strong)]/60 transition-colors group-hover:bg-[var(--accent)]/40" />
-
-          {/* Hand-drawn ex-libris bookplate '+' */}
           <PlusBookplateIllustration />
         </div>
       </motion.div>
 
       <div className="mt-2.5 min-w-0">
         <div
-          className={`line-clamp-1 text-[15px] font-semibold transition-colors group-hover:text-[var(--accent)] ${
+          className={`font-editorial line-clamp-1 text-[15px] font-bold transition-colors group-hover:text-[var(--accent)] ${
             isDragging ? "text-[var(--accent)]" : "text-[var(--text-primary)]"
           }`}
         >
@@ -471,7 +489,7 @@ export function ImportBookRow({
       type="button"
       data-file-drop-target="true"
       onClick={onImport}
-      className={`group flex w-full cursor-pointer items-center justify-between gap-4 rounded-xl border border-dashed px-4 py-3 text-left transition-colors hover:border-[var(--accent)] hover:bg-[var(--bg-surface)] ${
+      className={`group flex w-full cursor-pointer items-center justify-between gap-4 rounded-[6px] border border-dashed px-4 py-3 text-left transition-colors hover:border-[var(--accent)] hover:bg-[var(--bg-surface)] ${
         isDragging
           ? "border-[var(--accent)] bg-[var(--accent-soft)]"
           : "border-[var(--border-strong)] bg-[var(--bg-subtle)]/40"
@@ -481,7 +499,7 @@ export function ImportBookRow({
         <motion.div
           layoutId="local-import-book-slot"
           transition={{ duration: 0.26, ease: DESKTOP_EASE }}
-          className={`relative flex h-16 w-11 shrink-0 items-center justify-center rounded-[4px] border border-dashed bg-[var(--bg-surface)] transition-colors group-hover:border-[var(--accent)] group-hover:text-[var(--accent)] ${
+          className={`relative flex h-16 w-11 shrink-0 items-center justify-center rounded-[3px] border border-dashed bg-[var(--bg-surface)] transition-colors group-hover:border-[var(--accent)] group-hover:text-[var(--accent)] ${
             isDragging
               ? "border-[var(--accent)] text-[var(--accent)]"
               : "border-[var(--border-strong)] text-[var(--text-secondary)]"
@@ -494,10 +512,10 @@ export function ImportBookRow({
           />
         </motion.div>
         <div className="min-w-0">
-          <div className="truncate text-[15.5px] font-semibold text-[var(--text-primary)] transition-colors group-hover:text-[var(--accent)]">
+          <div className="font-editorial truncate text-[15.5px] font-bold text-[var(--text-primary)] transition-colors group-hover:text-[var(--accent)]">
             {isDragging ? "松手放入书架" : "添加电子书"}
           </div>
-          <div className="mt-0.5 truncate text-sm text-[var(--text-muted)]">
+          <div className="font-ledger mt-0.5 truncate text-xs text-[var(--text-muted)]">
             点击或直接拖入 EPUB · PDF · MOBI · AZW3
           </div>
         </div>
@@ -545,7 +563,7 @@ export function BookRow({
     <div
       onClick={onSelect}
       onDoubleClick={onDoubleClick}
-      className={`flex cursor-pointer items-center justify-between gap-4 rounded-xl border px-4 py-3 transition-colors ${
+      className={`flex cursor-pointer items-center justify-between gap-4 rounded-[6px] border px-4 py-3 transition-colors ${
         active
           ? "border-[var(--accent)] bg-[var(--accent-soft)]"
           : "border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]/65"
@@ -554,7 +572,7 @@ export function BookRow({
       <div className="flex min-w-0 flex-1 items-center gap-3.5">
         <div
           data-shelf-cover={shelfCoverKey || undefined}
-          className="relative h-16 w-11 shrink-0 overflow-hidden rounded-[4px]"
+          className="relative h-16 w-11 shrink-0 overflow-hidden rounded-[3px]"
         >
           {coverLayoutId ? (
             <motion.div
@@ -567,7 +585,7 @@ export function BookRow({
                 src={coverSrc}
                 title={title}
                 authors={authors}
-                className="h-full w-full rounded-[4px]"
+                className="h-full w-full rounded-[3px]"
               />
             </motion.div>
           ) : (
@@ -575,7 +593,7 @@ export function BookRow({
               src={coverSrc}
               title={title}
               authors={authors}
-              className="h-full w-full rounded-[4px]"
+              className="h-full w-full rounded-[3px]"
             />
           )}
 
@@ -591,15 +609,14 @@ export function BookRow({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span
-              className={`truncate text-[15.5px] font-semibold ${
+              className={`font-editorial truncate text-[15.5px] font-bold ${
                 active ? "text-[var(--accent)]" : "text-[var(--text-primary)]"
               }`}
             >
               {title}
             </span>
             {inLibrary && (
-              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-emerald-500/15 px-2 py-0.5 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
-                <Check className="h-3.5 w-3.5" />
+              <span className="ex-libris-stamp font-ledger inline-flex shrink-0 items-center rounded-[4px] px-1.5 py-0.5 text-[11px] font-semibold">
                 已入库
               </span>
             )}
@@ -614,7 +631,7 @@ export function BookRow({
         {metaTags?.map((tag) => (
           <span
             key={tag}
-            className="hidden rounded-md bg-[var(--bg-subtle)] px-2.5 py-1 text-sm font-medium text-[var(--text-secondary)] sm:inline-block"
+            className="font-ledger hidden rounded-[4px] bg-[var(--bg-subtle)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] sm:inline-block"
           >
             {tag}
           </span>

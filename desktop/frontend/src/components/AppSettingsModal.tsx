@@ -173,16 +173,16 @@ export function AppSettingsModal({
         role="dialog"
         aria-modal="true"
         aria-label="书库与外观设置"
-        className="modal-enter scroll-pane max-h-[88vh] w-full max-w-lg rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-7 pl-7 pr-5 shadow-2xl"
+        className="modal-enter scroll-pane max-h-[88vh] w-full max-w-lg rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-7 pl-7 pr-5 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
-          <h3 className="text-xl font-bold text-[var(--text-primary)]">书库与外观设置</h3>
+          <h3 className="font-editorial text-xl font-bold text-[var(--text-primary)]">书库与外观设置</h3>
           <button
             type="button"
             aria-label="关闭"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+            className="flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
           >
             <X className="h-5 w-5" />
           </button>
@@ -193,28 +193,28 @@ export function AppSettingsModal({
             <label className="mb-1.5 block text-sm font-semibold text-[var(--text-primary)]">
               外观主题
             </label>
-            <div className="grid grid-cols-2 gap-2 rounded-xl bg-[var(--bg-subtle)] p-1">
+            <div className="grid grid-cols-2 gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-1">
               <button
                 type="button"
                 onClick={() => setForm((p) => ({ ...p, color_scheme: "paper" }))}
-                className={`rounded-lg py-2 text-sm font-semibold transition-colors ${
+                className={`rounded-[4px] py-2 text-sm font-semibold transition-colors ${
                   (form.color_scheme || "paper") === "paper"
-                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
+                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xs"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                浅色纸感
+                浅色绵纸
               </button>
               <button
                 type="button"
                 onClick={() => setForm((p) => ({ ...p, color_scheme: "graphite" }))}
-                className={`rounded-lg py-2 text-sm font-semibold transition-colors ${
+                className={`rounded-[4px] py-2 text-sm font-semibold transition-colors ${
                   form.color_scheme === "graphite"
-                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
+                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xs"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                深色墨感
+                深色书斋
               </button>
             </div>
           </div>
@@ -228,7 +228,7 @@ export function AppSettingsModal({
                 type="text"
                 value={form.download_dir}
                 onChange={(e) => setForm((p) => ({ ...p, download_dir: e.target.value }))}
-                className="h-11 flex-1 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                className="font-ledger h-10 flex-1 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
               />
               {isWailsEnv() && (
                 <button
@@ -241,7 +241,7 @@ export function AppSettingsModal({
                       onNotify(err instanceof Error ? err.message : String(err), true);
                     }
                   }}
-                  className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                 >
                   <FolderOpen className="h-4 w-4" />
                   选择
@@ -252,12 +252,12 @@ export function AppSettingsModal({
 
           <div>
             <label className="mb-1.5 block text-sm font-semibold text-[var(--text-primary)]">
-              刮削重命名格式
+              整理重命名格式
             </label>
             <select
               value={form.name_layout || "title-author"}
               onChange={(e) => setForm((p) => ({ ...p, name_layout: e.target.value }))}
-              className="h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 text-[15px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+              className="h-10 w-full rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 text-[15px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
             >
               <option value="title-author">书名 - 作者</option>
               <option value="author-title">作者 - 书名</option>
@@ -268,7 +268,7 @@ export function AppSettingsModal({
           <button
             type="submit"
             disabled={saving}
-            className="mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--cta-bg)] text-[15px] font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)] disabled:opacity-60"
+            className="mt-2 flex h-10 w-full items-center justify-center gap-2 rounded-[6px] bg-[var(--cta-bg)] text-[15px] font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)] disabled:opacity-60"
           >
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}
             保存设置
@@ -279,8 +279,8 @@ export function AppSettingsModal({
         <div className="mt-6 border-t border-[var(--border-subtle)] pt-5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <h4 className="text-[15px] font-bold text-[var(--text-primary)]">软件版本与更新</h4>
-              <span className="rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 text-sm font-semibold tabular-nums text-[var(--text-secondary)]">
+              <h4 className="font-editorial text-base font-bold text-[var(--text-primary)]">软件版本与更新</h4>
+              <span className="font-ledger rounded-[4px] bg-[var(--bg-subtle)] px-2 py-0.5 text-xs font-semibold text-[var(--text-secondary)]">
                 {currentVersion}
               </span>
             </div>
@@ -289,14 +289,14 @@ export function AppSettingsModal({
               type="button"
               disabled={isBusyChecking || isDownloading}
               onClick={handleCheckUpdate}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-60"
+              className="inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-60"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${isBusyChecking ? "animate-spin" : ""}`} />
               <span>{isBusyChecking ? "检查中…" : "检查更新"}</span>
             </button>
           </div>
 
-          <div className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
+          <div className="mt-3 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
             {isBusyChecking ? (
               <div className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
                 <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
@@ -347,19 +347,19 @@ export function AppSettingsModal({
             ) : st?.state === "ready" ? (
               <div className="space-y-3">
                 <div className="flex items-start gap-2.5">
-                  <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[var(--status-ok)]" />
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+                    <div className="text-sm font-semibold text-[var(--status-ok)]">
                       {st.latest_version} 安装包已就绪
                       {st.sha256_verified ? "（SHA-256 校验通过）" : ""}
                     </div>
                     {st.asset_name && (
-                      <div className="mt-0.5 truncate text-sm text-[var(--text-secondary)]">
+                      <div className="font-ledger mt-0.5 truncate text-xs text-[var(--text-secondary)]">
                         {st.asset_name}
                       </div>
                     )}
                     {st.error && (
-                      <div className="mt-1 text-sm font-medium text-rose-600 dark:text-rose-400">
+                      <div className="mt-1 text-sm font-medium text-[var(--status-err)]">
                         {st.error}
                       </div>
                     )}
@@ -369,7 +369,7 @@ export function AppSettingsModal({
                   <button
                     type="button"
                     onClick={handleInstallUpdate}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--cta-bg)] px-3.5 text-sm font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)]"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-[var(--cta-bg)] px-3.5 text-sm font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)]"
                   >
                     <RefreshCw className="h-4 w-4" />
                     立即更新并重启
@@ -377,7 +377,7 @@ export function AppSettingsModal({
                   <button
                     type="button"
                     onClick={handleRevealUpdate}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                   >
                     <FolderOpen className="h-4 w-4" />
                     定位文件
@@ -394,7 +394,7 @@ export function AppSettingsModal({
                     </span>
                   </div>
                   {st.asset_size ? (
-                    <span className="text-sm tabular-nums text-[var(--text-muted)]">
+                    <span className="font-ledger text-xs text-[var(--text-muted)]">
                       {formatBytes(st.asset_size)}
                     </span>
                   ) : null}
@@ -407,13 +407,13 @@ export function AppSettingsModal({
                 )}
 
                 {st.release_notes && (
-                  <div className="scroll-pane max-h-28 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2 pl-3 pr-1 text-sm leading-relaxed whitespace-pre-wrap text-[var(--text-secondary)]">
+                  <div className="scroll-pane max-h-28 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2 pl-3 pr-1 text-sm leading-relaxed whitespace-pre-wrap text-[var(--text-secondary)]">
                     {st.release_notes}
                   </div>
                 )}
 
                 {st.state === "error" && st.error && (
-                  <div className="text-sm font-medium text-rose-600 dark:text-rose-400">
+                  <div className="text-sm font-medium text-[var(--status-err)]">
                     {st.error}
                   </div>
                 )}
@@ -424,7 +424,7 @@ export function AppSettingsModal({
                       type="button"
                       disabled={startingDownload}
                       onClick={handleDownloadUpdate}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--cta-bg)] px-3.5 text-sm font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)] disabled:opacity-60"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-[var(--cta-bg)] px-3.5 text-sm font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)] disabled:opacity-60"
                     >
                       {startingDownload ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -437,7 +437,7 @@ export function AppSettingsModal({
                   <button
                     type="button"
                     onClick={() => openExternal(releaseURL)}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                   >
                     <ExternalLink className="h-4 w-4" />
                     发布页
@@ -446,7 +446,7 @@ export function AppSettingsModal({
                     <button
                       type="button"
                       onClick={() => handleIgnoreVersion(st.latest_version!)}
-                      className="h-9 rounded-lg px-2.5 text-sm font-medium text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                      className="h-9 rounded-[6px] px-2.5 text-sm font-medium text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                     >
                       忽略此版本
                     </button>
@@ -455,21 +455,21 @@ export function AppSettingsModal({
               </div>
             ) : st?.state === "error" ? (
               <div className="space-y-2.5">
-                <div className="text-sm font-medium text-rose-600 dark:text-rose-400">
+                <div className="text-sm font-medium text-[var(--status-err)]">
                   {st.error || "检测更新失败"}
                 </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={handleCheckUpdate}
-                    className="h-9 rounded-lg bg-[var(--cta-bg)] px-3.5 text-sm font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)]"
+                    className="h-9 rounded-[6px] bg-[var(--cta-bg)] px-3.5 text-sm font-semibold text-[var(--cta-fg)] hover:bg-[var(--cta-hover)]"
                   >
                     重试
                   </button>
                   <button
                     type="button"
                     onClick={() => openExternal(releaseURL)}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                   >
                     <ExternalLink className="h-4 w-4" />
                     前往 Releases
@@ -479,7 +479,7 @@ export function AppSettingsModal({
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--status-ok)]" />
                   <span>
                     {st?.state === "up_to_date"
                       ? `已是最新版本（${currentVersion}）`
