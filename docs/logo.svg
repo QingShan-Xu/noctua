@@ -1,95 +1,130 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
   <style>
     :root {
-      --cat-ink: #14151B;
-      --paw-rim: #484B5E;
+      --cat-ink: #252116;
+      --cat-paper: #FAF8F3;
+      --cat-amber: #B8793A;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --cat-ink: #E2E4EE;
-        --paw-rim: #A8ACBF;
+        --cat-ink: #EADFD0;
+        --cat-paper: #1E1814;
+        --cat-amber: #D89B56;
       }
     }
   </style>
 
-  <!-- Bare Hand-Drawn Plump Peeking Little Black Cat Head (No Background Box) -->
+  <!-- Copperplate Ex Libris Night Cat Head Peeking Above Double Folio Ledge -->
   <path
     d="M23 99C14.5 80 16 44 24 21c2.6-5.8 12.5 4.2 21.5 14.5q18.5-4 37 0C91.5 25.2 101.4 15.2 104 21c8 23 9.5 59 1 78H23Z"
-    fill="#1B1C24"
+    fill="var(--cat-ink)"
     stroke="var(--cat-ink)"
-    stroke-width="3.2"
+    stroke-width="2.8"
     stroke-linecap="round"
     stroke-linejoin="round"
   />
 
-  <!-- Soft Coral Inner Ears -->
+  <!-- Printmaker Inner-Ear Etching Hatching -->
   <path
-    d="M27.5 38.5c-.6-6.8.2-11.8 1.9-12.2 2-.2 7.8 5.6 11.4 10.4l-13.3 1.8Z"
-    fill="#FDA4AF"
-    fill-opacity="0.8"
+    d="M28.5 39.5c-.8-6.4-.6-11.2 1-11.8 1.9-.2 7.6 5.4 11.2 9.8M31.8 37.4l-.4-4.8M35 37.2l.4-3.4"
+    stroke="var(--cat-paper)"
+    stroke-width="1.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    opacity="0.74"
   />
   <path
-    d="M100.5 38.5c.6-6.8-.2-11.8-1.9-12.2-2-.2-7.8 5.6-11.4 10.4l13.3 1.8Z"
-    fill="#FDA4AF"
-    fill-opacity="0.8"
+    d="M99.5 39.5c.8-6.4.6-11.2-1-11.8-1.9-.2-7.6 5.4-11.2 9.8M96.2 37.4l.4-4.8M93 37.2l-.4-3.4"
+    stroke="var(--cat-paper)"
+    stroke-width="1.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    opacity="0.74"
   />
 
-  <!-- Hand-Drawn Curved Whiskers -->
+  <!-- Forehead & Cheek Copperplate Engraving Strokes -->
   <path
-    d="M7.5 70q6 .5 11.5 2M9 78.5q5.5-.2 10.5-.7M120.5 70q-6 .5-11.5 2M119 78.5q-5.5-.2-10.5-.7"
+    d="M58.2 40.5v5.8M64 39v8M69.8 40.5v5.8"
+    stroke="var(--cat-paper)"
+    stroke-width="1.5"
+    stroke-linecap="round"
+    opacity="0.4"
+  />
+  <path
+    d="M27.5 58c2.6 1 5.2 1.4 7.8 1M100.5 58c-2.6 1-5.2 1.4-7.8 1"
+    stroke="var(--cat-paper)"
+    stroke-width="1.4"
+    stroke-linecap="round"
+    opacity="0.38"
+  />
+
+  <!-- Fine Engraved Whiskers -->
+  <path
+    d="M5 69q8 .6 16.5 2.4M7 76.5q7.5-.2 14-.8M9.5 83.5q6.5-.7 12-1.6M123 69q-8 .6-16.5 2.4M121 76.5q-7.5-.2-14-.8M118.5 83.5q-6.5-.7-12-1.6"
     stroke="var(--cat-ink)"
-    stroke-width="2.8"
+    stroke-width="2"
     stroke-linecap="round"
+    opacity="0.82"
   />
 
-  <!-- Big, Round, Super-Cute Luminous Eyes -->
-  <ellipse cx="46" cy="68" rx="12.4" ry="11.8" fill="#FFFDF9" stroke="#14151B" stroke-width="2.2" />
-  <ellipse cx="82" cy="68" rx="12.4" ry="11.8" fill="#FFFDF9" stroke="#14151B" stroke-width="2.2" />
+  <!-- Woodcut Eyes with Antique Amber Iris Arc -->
+  <ellipse cx="46" cy="67.5" rx="11.8" ry="10.4" fill="var(--cat-paper)" stroke="var(--cat-ink)" stroke-width="2" />
+  <circle cx="46.7" cy="67.8" r="7.4" fill="var(--cat-ink)" />
+  <path d="M41.8 71.2a5.2 5.2 0 0 0 9.6 0" stroke="var(--cat-amber)" stroke-width="2" stroke-linecap="round" opacity="0.92" />
+  <circle cx="49.5" cy="64.3" r="2.3" fill="var(--cat-paper)" />
 
-  <!-- Dilated Round Midnight Pupils + Warm Amber Crescent + Dual Bubble Catchlights -->
-  <circle cx="46.8" cy="68.4" r="8.5" fill="#121318" />
-  <path d="M41.4 72a5.9 5.9 0 0 0 10.8 0" stroke="#F5B942" stroke-width="2.3" stroke-linecap="round" opacity="0.88" />
-  <circle cx="49.9" cy="64.1" r="3.2" fill="#FFFFFF" />
-  <circle cx="43.1" cy="71.7" r="1.45" fill="#FFFFFF" />
+  <ellipse cx="82" cy="67.5" rx="11.8" ry="10.4" fill="var(--cat-paper)" stroke="var(--cat-ink)" stroke-width="2" />
+  <circle cx="81.3" cy="67.8" r="7.4" fill="var(--cat-ink)" />
+  <path d="M76.4 71.2a5.2 5.2 0 0 0 9.6 0" stroke="var(--cat-amber)" stroke-width="2" stroke-linecap="round" opacity="0.92" />
+  <circle cx="84.1" cy="64.3" r="2.3" fill="var(--cat-paper)" />
 
-  <circle cx="81.2" cy="68.4" r="8.5" fill="#121318" />
-  <path d="M75.8 72a5.9 5.9 0 0 0 10.8 0" stroke="#F5B942" stroke-width="2.3" stroke-linecap="round" opacity="0.88" />
-  <circle cx="84.3" cy="64.1" r="3.2" fill="#FFFFFF" />
-  <circle cx="77.5" cy="71.7" r="1.45" fill="#FFFFFF" />
-
-  <!-- Soft Rosy Blush, Tiny Pink Nose & Petite ω Mouth -->
-  <ellipse cx="29" cy="78.2" rx="5" ry="2.6" fill="#FDA4AF" fill-opacity="0.42" />
-  <ellipse cx="99" cy="78.2" rx="5" ry="2.6" fill="#FDA4AF" fill-opacity="0.42" />
-  <ellipse cx="64" cy="77.6" rx="2.9" ry="2" fill="#FDA4AF" />
+  <!-- Woodcut Triangular Nose & Fine Muzzle -->
+  <path d="M61.4 76.4h5.2l-2.6 3-2.6-3Z" fill="var(--cat-paper)" opacity="0.9" />
   <path
-    d="M58.5 82.2q2.75 2.9 5.5 0 2.75 2.9 5.5 0"
-    stroke="#FDA4AF"
-    stroke-width="2.1"
+    d="M64 79.4v2.4M58.8 83.4q2.6 2.2 5.2-.6 2.6 2.8 5.2.6"
+    stroke="var(--cat-paper)"
+    stroke-width="1.6"
     stroke-linecap="round"
+    stroke-linejoin="round"
+    opacity="0.82"
   />
 
-  <!-- Clean Single Hand-Drawn Ledge Line -->
+  <!-- Double-Ruled Folio Book Ledge -->
   <path
-    d="M11 99h106"
+    d="M11 99h106M18 108h92"
     stroke="var(--cat-ink)"
-    stroke-width="3.4"
+    stroke-width="2.6"
     stroke-linecap="round"
   />
 
-  <!-- Two Chubby 3-Bean Black Cat Paws Gripping the Ledge -->
+  <!-- Two Engraved Paws Gripping the Ledge -->
   <path
-    d="M24 99.5c0-6.2 5.4-9.8 12.5-9.8S49 93.3 49 99.5c0 5-4.6 7.4-12.5 7.4S24 104.5 24 99.5Z"
-    fill="#1B1C24"
-    stroke="var(--paw-rim)"
-    stroke-width="2.3"
+    d="M25 99.5c0-6.2 5-9.8 11.5-9.8S48 93.3 48 99.5c0 4.6-4.2 6.8-11.5 6.8S25 104.1 25 99.5Z"
+    fill="var(--cat-ink)"
+    stroke="var(--cat-paper)"
+    stroke-width="1.8"
+    stroke-linejoin="round"
   />
-  <path d="M32.5 99.5v5.6M40.5 99.5v5.6" stroke="var(--paw-rim)" stroke-width="1.8" stroke-linecap="round" />
+  <path
+    d="M32.8 92.2v5.4M40.2 92.2v5.4M29.2 100.8h14.6"
+    stroke="var(--cat-paper)"
+    stroke-width="1.5"
+    stroke-linecap="round"
+    opacity="0.72"
+  />
 
   <path
-    d="M79 99.5c0-6.2 5.4-9.8 12.5-9.8S104 93.3 104 99.5c0 5-4.6 7.4-12.5 7.4S79 104.5 79 99.5Z"
-    fill="#1B1C24"
-    stroke="var(--paw-rim)"
-    stroke-width="2.3"
+    d="M80 99.5c0-6.2 5-9.8 11.5-9.8S103 93.3 103 99.5c0 4.6-4.2 6.8-11.5 6.8S80 104.1 80 99.5Z"
+    fill="var(--cat-ink)"
+    stroke="var(--cat-paper)"
+    stroke-width="1.8"
+    stroke-linejoin="round"
   />
-  <path d="M87.5 99.5v5.6M95.5 99.5v5.6" stroke="var(--paw-rim)" stroke-width="1.8" stroke-linecap="round" />
+  <path
+    d="M87.8 92.2v5.4M95.2 92.2v5.4M84.2 100.8h14.6"
+    stroke="var(--cat-paper)"
+    stroke-width="1.5"
+    stroke-linecap="round"
+    opacity="0.72"
+  />
 </svg>

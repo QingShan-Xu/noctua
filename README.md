@@ -5,8 +5,8 @@
 <h1>Noctua</h1>
 
 <p>
-  <strong>One-Stop Find, Download &amp; Send for E-Books</strong><br />
-  Powered by Z-Library · Multi-channel auto-switching addresses · Cover &amp; metadata picking · One-click to WeRead / Kindle
+  <strong>A Midnight Book Study for Finding, Collecting &amp; Sending E-Books</strong><br />
+  Powered by Z-Library · EAPI-verified mirrors &amp; auto system proxy · Colophon Book Card · One-click to WeRead / Kindle
 </p>
 
 <p>
@@ -15,14 +15,14 @@
 
 <p>
   <a href="https://github.com/QingShan-Xu/noctua/releases/latest">
-    <img src="https://img.shields.io/github/v/release/QingShan-Xu/noctua?display_name=tag&style=flat-square&color=111827" alt="Latest Release" />
+    <img src="https://img.shields.io/github/v/release/QingShan-Xu/noctua?display_name=tag&style=flat-square&color=2A231B" alt="Latest Release" />
   </a>
   <a href="https://github.com/QingShan-Xu/noctua/releases">
-    <img src="https://img.shields.io/github/downloads/QingShan-Xu/noctua/total?style=flat-square&color=2563eb" alt="Downloads" />
+    <img src="https://img.shields.io/github/downloads/QingShan-Xu/noctua/total?style=flat-square&color=9E4B2D" alt="Downloads" />
   </a>
-  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-4b5563?style=flat-square" alt="Platforms" />
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-5C5346?style=flat-square" alt="Platforms" />
   <a href="./LICENSE">
-    <img src="https://img.shields.io/github/license/QingShan-Xu/noctua?style=flat-square&color=059669" alt="License" />
+    <img src="https://img.shields.io/github/license/QingShan-Xu/noctua?style=flat-square&color=4D7A63" alt="License" />
   </a>
 </p>
 
@@ -44,27 +44,27 @@
 
 ## What It Solves
 
-Noctua is **not an e-book reader**. Backed by **Z-Library**, it brings book discovery, local organization, and device delivery into one desktop app:
+Noctua is **not an e-book reader**, nor just a cold file downloader. Backed by **Z-Library**, it turns book discovery, local organization, and device delivery into a quiet **midnight book study**:
 
 | Common Pain Point | How Noctua Solves It |
 | --- | --- |
-| **Addresses keep dying?** | Auto-tests and switches to the fastest working Z-Library address in the background; supports proxies &amp; personal domains |
-| **Scattered book lists?** | Aggregates Z-Library Recommended, Popular, Cloud Favorites, Download History, and your Local Library in one place |
-| **Not enough daily quota?** | Multi-account switching (WIP...), plus automatic **In Library** matching to avoid duplicate downloads |
-| **Tedious device transfers?** | One-click delivery straight to **WeRead** or **Kindle (Send to Kindle)** after downloading |
-| **Missing covers / Reading?** | One-click Douban cover &amp; metadata matching; opens books directly in your preferred local reader |
+| **Mirrors dying & manual proxy hassle?** | Daily official `/eapi/info/domains`-verified mirror sync with 4-way CDN racing, **zero-config automatic system/local proxy detection**, personal domains, and window-focus recovery |
+| **Scattered shelves & forgotten books?** | Aggregates Featured Volume (`今日展台`), Recommended, Popular, Cloud Favorites, Download Records, and Local Library with **`Draw a Book` (`随手抽一册`)** to rediscover your shelf |
+| **Harsh utility look?** | **Day Vellum & Night Roasted Walnut** themes with micro-paper grain, copperplate Ex Libris Night Cat, cover-flight transitions into a **Colophon Book Card** with dashed leader lines & dated Ex Libris stamps |
+| **Tedious device transfers?** | One-click delivery straight to **WeRead** or **Kindle (Send to Kindle)**, plus automatic **In-Library** matching to prevent duplicate downloads |
+| **Missing covers / Reading?** | Multi-source cover & metadata matching (Douban, Open Library, Goodreads, Google Books, WeRead) + antique clothbound foil fallback covers; opens directly in your system reader; SHA-256 verified in-app updates |
 
 ---
 
 ## Download &amp; Installation
 
-Get the latest prebuilt installer (**`v0.1.5`**, with built-in update checks) from **[GitHub Releases](https://github.com/QingShan-Xu/noctua/releases/latest)**:
+Get the latest prebuilt installer (**`v0.1.8`**, with built-in SHA-256 verified auto-updates) from **[GitHub Releases](https://github.com/QingShan-Xu/noctua/releases/latest)**:
 
 | Platform | System | Installer | Notes |
 | --- | --- | --- | --- |
-| **macOS** | macOS 12+ (Apple Silicon &amp; Intel) | [`Noctua_0.1.5_macos_universal.dmg`](https://github.com/QingShan-Xu/noctua/releases/latest) | Open `.dmg` and drag `Noctua.app` to Applications |
-| **Windows** | Windows 10/11 (64-bit x64) | [`Noctua_0.1.5_windows_amd64.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | Unzip and run `Noctua.exe` |
-| **Linux** | 64-bit x86_64 | [`Noctua_0.1.5_linux_amd64.tar.gz`](https://github.com/QingShan-Xu/noctua/releases/latest) | Requires `libgtk-3-0` &amp; `libwebkit2gtk-4.1-0` |
+| **macOS** | macOS 12+ (Apple Silicon &amp; Intel) | [`Noctua_0.1.8_macos_universal.dmg`](https://github.com/QingShan-Xu/noctua/releases/latest) | Open `.dmg` and drag `Noctua.app` to Applications |
+| **Windows** | Windows 10/11 (64-bit x64) | [`Noctua_0.1.8_windows_amd64.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | Unzip and run `Noctua.exe` (WebView2 required) |
+| **Linux** | 64-bit x86_64 | [`Noctua_0.1.8_linux_amd64.tar.gz`](https://github.com/QingShan-Xu/noctua/releases/latest) | Requires `libgtk-3-0` &amp; `libwebkit2gtk-4.1-0` |
 
 <details>
 <summary><strong>macOS says &ldquo;cannot be verified&rdquo; or &ldquo;is damaged&rdquo; on first launch? (Click to expand beginner step-by-step guide)</strong></summary>
@@ -101,22 +101,22 @@ This command **only removes the browser-download quarantine tag on `Noctua.app` 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/shelf-dark.png" alt="Dark theme shelf" width="100%" /><br />
-      <sub><strong>Light &amp; Dark Themes</strong>: One-click theme toggle</sub>
+      <img src="docs/screenshots/shelf-dark.png" alt="Night Roasted Walnut theme shelf" width="100%" /><br />
+      <sub><strong>Day Vellum &amp; Night Study</strong>: Warm paper grain and roasted walnut tones</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/book-detail-overlay.png" alt="Book details and one-click transfer" width="100%" /><br />
-      <sub><strong>Book Details</strong>: Download or send straight to WeRead &amp; Kindle</sub>
+      <img src="docs/screenshots/book-detail-overlay.png" alt="Colophon book card drawer and frosted door" width="100%" /><br />
+      <sub><strong>Colophon Book Card</strong>: Smooth cover flight, frosted shelf door &amp; one-click send</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/transfers.png" alt="Unified transfers and history" width="100%" /><br />
-      <sub><strong>Unified Transfers</strong>: Active tasks &amp; cloud history with In-Library tags</sub>
+      <img src="docs/screenshots/transfers.png" alt="Unified download records and Ex Libris tags" width="100%" /><br />
+      <sub><strong>Download Records</strong>: Active tasks &amp; cloud history with Ex Libris stamps</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/mirror-probe.png" alt="Address speed test and proxy" width="100%" /><br />
-      <sub><strong>Address Speed Test &amp; Proxy</strong>: Auto-selects the lowest-latency line</sub>
+      <img src="docs/screenshots/mirror-probe.png" alt="Mirror speed test and auto selection" width="100%" /><br />
+      <sub><strong>Zero-Config Mirrors</strong>: Auto-detects system proxy &amp; selects fastest EAPI node</sub>
     </td>
   </tr>
 </table>

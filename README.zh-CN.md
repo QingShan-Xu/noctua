@@ -5,8 +5,8 @@
 <h1>Noctua</h1>
 
 <p>
-  <strong>一站式 找书，下书，传书</strong><br />
-  依赖 Z-Library 、多渠道自动切换可用地址、全网封面信息挑选、一键传微信读书 / Kindle
+  <strong>深夜里的私人电子书斋 · 找书，藏书，传书</strong><br />
+  背靠 Z-Library · EAPI 验真选线与免配置跟随系统代理 · 铅字藏书卡 · 一键传微信读书 / Kindle
 </p>
 
 <p>
@@ -15,14 +15,14 @@
 
 <p>
   <a href="https://github.com/QingShan-Xu/noctua/releases/latest">
-    <img src="https://img.shields.io/github/v/release/QingShan-Xu/noctua?display_name=tag&style=flat-square&color=111827" alt="Latest Release" />
+    <img src="https://img.shields.io/github/v/release/QingShan-Xu/noctua?display_name=tag&style=flat-square&color=2A231B" alt="Latest Release" />
   </a>
   <a href="https://github.com/QingShan-Xu/noctua/releases">
-    <img src="https://img.shields.io/github/downloads/QingShan-Xu/noctua/total?style=flat-square&color=2563eb" alt="Downloads" />
+    <img src="https://img.shields.io/github/downloads/QingShan-Xu/noctua/total?style=flat-square&color=9E4B2D" alt="Downloads" />
   </a>
-  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-4b5563?style=flat-square" alt="Platforms" />
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-5C5346?style=flat-square" alt="Platforms" />
   <a href="./LICENSE">
-    <img src="https://img.shields.io/github/license/QingShan-Xu/noctua?style=flat-square&color=059669" alt="License" />
+    <img src="https://img.shields.io/github/license/QingShan-Xu/noctua?style=flat-square&color=4D7A63" alt="License" />
   </a>
 </p>
 
@@ -44,27 +44,27 @@
 
 ## 能解决什么问题
 
-Noctua **不是一款看书软件**，而是背靠 **Z-Library** 的电子书资源整合与传书桌面工具，集中解决找书与传书全流程痛点：
+Noctua **不是一款看书软件**，也不只是一个冷冰冰的下书器。它背靠 **Z-Library**，把找书、整理本地书架与跨设备传书收进一间安静的**「深夜私人书斋」**：
 
 | 常见痛点 | Noctua 怎么解决 |
 | --- | --- |
-| **地址总失效？** | 后台自动测速并切换可用地址，支持代理与个人专属域名 |
-| **找书信息散？** | 一处聚合 Z-Library 推荐、热门、云端收藏、下载历史与本地藏书 |
-| **额度不够用？** | 支持多账号切换（开发中...），并自动匹配本地书库标出「已入库」防重复下载 |
-| **传书步骤碎？** | 下载后一键直传 **微信读书** 或推送 **Kindle** |
-| **缺封面 / 想看书？** | 一键匹配豆瓣封面与书目信息；**不内置阅读器**，直接调用系统阅读器打开 |
+| **域名总失效、还要手动配代理？** | 云端每日按官方 `/eapi/info/domains` 验真同步 + 四路 CDN 并发竞速；启动自动识别系统与本机代理（无需手动填端口），切回窗口自动复检自愈，也支持个人专属域名 |
+| **书单零散、下完在文件夹吃灰？** | 一处聚合「今日展台」、推荐、热门、云端收藏、下载记录与本地藏书，并在本地书架提供 **「随手抽一册」** 飞书入桌体验 |
+| **工具味重、缺乏阅读气氛？** | **浅色绵纸 + 深色胡桃木书斋**双主题配微噪点纸纹与铜版画夜猫，点击封面无缝飞入带虚线引线与入藏印记的**铅字藏书卡**，原书位留一扇长虹毛玻璃门板 |
+| **传书到手机和 Kindle 太繁琐？** | 下载后一键直传 **微信读书** 或推送 **Kindle**，自动匹配本地书库标出「已入库」避免重复扣额度 |
+| **缺封面 / 想校勘书目？** | 聚合豆瓣、Open Library、Goodreads、Google Books 与微信读书一键匹配封面与书目；无封面书自动生成古籍布面烫金封面；内置 SHA-256 校验的应用内一键更新 |
 
 ---
 
 ## 下载与安装
 
-前往 **[GitHub Releases](https://github.com/QingShan-Xu/noctua/releases/latest)** 下载最新版本（**`v0.1.5`**，内置自动检查更新）：
+前往 **[GitHub Releases](https://github.com/QingShan-Xu/noctua/releases/latest)** 下载最新版本（当前 **`v0.1.8`**，支持应用内自动检查更新与 SHA-256 完整性校验）：
 
 | 平台 | 系统要求 | 安装包 | 说明 |
 | --- | --- | --- | --- |
-| **macOS** | macOS 12+（Apple Silicon &amp; Intel 通用） | [`Noctua_0.1.5_macos_universal.dmg`](https://github.com/QingShan-Xu/noctua/releases/latest) | 双击打开 `.dmg`，拖入「应用程序」即可 |
-| **Windows** | Windows 10/11（64 位 x64） | [`Noctua_0.1.5_windows_amd64.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | 解压后运行 `Noctua.exe` |
-| **Linux** | 64 位 x86_64 | [`Noctua_0.1.5_linux_amd64.tar.gz`](https://github.com/QingShan-Xu/noctua/releases/latest) | 需安装 `libgtk-3-0` 与 `libwebkit2gtk-4.1-0` |
+| **macOS** | macOS 12+（Apple Silicon &amp; Intel 通用） | [`Noctua_0.1.8_macos_universal.dmg`](https://github.com/QingShan-Xu/noctua/releases/latest) | 双击打开 `.dmg`，拖入「应用程序」即可 |
+| **Windows** | Windows 10/11（64 位 x64） | [`Noctua_0.1.8_windows_amd64.zip`](https://github.com/QingShan-Xu/noctua/releases/latest) | 解压后运行 `Noctua.exe`（需系统自带 WebView2） |
+| **Linux** | 64 位 x86_64 | [`Noctua_0.1.8_linux_amd64.tar.gz`](https://github.com/QingShan-Xu/noctua/releases/latest) | 需安装 `libgtk-3-0` 与 `libwebkit2gtk-4.1-0` |
 
 <details>
 <summary><strong>macOS 首次打开提示「无法验证开发者」或「已损坏」怎么办？（点此展开零基础傻瓜教程）</strong></summary>
@@ -102,22 +102,22 @@ Noctua 是免费开源软件，没有向苹果支付每年 99 美元（约 688 �
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/shelf-dark.png" alt="深色墨感主题" width="100%" /><br />
-      <sub><strong>浅色 / 深色双主题</strong>：一键切换外观</sub>
+      <img src="docs/screenshots/shelf-dark.png" alt="深焙胡桃木夜读主题" width="100%" /><br />
+      <sub><strong>浅色绵纸 / 深色书斋双主题</strong>：微噪点纸纹与夜读胡桃木氛围</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/book-detail-overlay.png" alt="书籍详情与一键传书" width="100%" /><br />
-      <sub><strong>书籍详情抽屉</strong>：直达下载、传微信读书与推 Kindle</sub>
+      <img src="docs/screenshots/book-detail-overlay.png" alt="铅字藏书卡与长虹毛玻璃门板" width="100%" /><br />
+      <sub><strong>铅字藏书卡抽屉</strong>：封面平滑飞入、原位长虹毛玻璃门板与一键传书</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/transfers.png" alt="统一传输列表" width="100%" /><br />
-      <sub><strong>统一传输列表</strong>：下载队列与历史合二为一，自动标出「已入库」</sub>
+      <img src="docs/screenshots/transfers.png" alt="下载记录与藏书印记" width="100%" /><br />
+      <sub><strong>统一下载记录</strong>：实时进度与云端历史合一，自动盖出「已入库」印记</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/mirror-probe.png" alt="地址测速与代理" width="100%" /><br />
-      <sub><strong>地址测速与代理</strong>：自动切换延迟最低的可用线路</sub>
+      <img src="docs/screenshots/mirror-probe.png" alt="线路管理与 EAPI 自动测速选线" width="100%" /><br />
+      <sub><strong>免配置线路巡检</strong>：自动跟随系统代理并切换最快官方 EAPI 节点</sub>
     </td>
   </tr>
 </table>
