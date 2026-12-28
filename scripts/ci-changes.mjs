@@ -18,7 +18,6 @@ export const safePrefixes = [
   '.agents/',
   'plugins/',
   '.claude-plugin/',
-  '.githooks/',
   '.github/ISSUE_TEMPLATE/',
   '.github/pullfrog/',
 ];
@@ -45,8 +44,6 @@ export const safeFiles = [
   '.github/workflows/pullfrog.yml',
   '.github/workflows/release.yml',
   'scripts/build-zh.mjs',
-  'scripts/check.sh',
-  'scripts/check-docs.mjs',
   'scripts/check-site-text.mjs',
   'scripts/configure-pullfrog.mjs',
   'scripts/configure-pullfrog.test.mjs',
