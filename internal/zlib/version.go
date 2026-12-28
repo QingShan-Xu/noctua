@@ -4,7 +4,7 @@ import "runtime/debug"
 
 // Version is always reported as vX.Y.Z (or a vX.Y.Z-based pre-release or
 // pseudo-version), matching the git tag; "dev" marks a build without version
-// metadata. See docs/versioning.md.
+// metadata.
 var (
 	Version = "dev"
 	Commit  = "none"
