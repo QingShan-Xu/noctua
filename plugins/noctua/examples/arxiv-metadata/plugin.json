@@ -1,0 +1,14 @@
+{
+  "id": "arxiv-metadata",
+  "name": "arXiv metadata",
+  "version": "1.0.0",
+  "description": "Resolve a preprint identifier through an Atom metadata service.",
+  "capabilities": [
+    "metadata_provider"
+  ],
+  "entrypoint": "main.js",
+  "permissions": [
+    "network:https"
+  ],
+  "sha256": "2fa6904398fb2f08cb90b1942a15a5f81b8269fc007fff56ff69b47185e86135"
+}

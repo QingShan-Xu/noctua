@@ -1,0 +1,225 @@
+---
+import Layout from "./Layout.astro"
+import Header from "./Header.astro"
+import { Brand, Cover } from "./Optics"
+import { books } from "../lib/model"
+import {
+  ArrowUpRight,
+  ArrowDown,
+  Download,
+  ArrowRight,
+  Monitor,
+  Smartphone,
+  Tablet,
+  Laptop,
+  Container,
+  Cloud,
+  Highlighter,
+  NotebookPen,
+  BookOpen,
+  MessagesSquare,
+  FileText,
+  Check,
+  LibraryBig,
+} from "lucide-react"
+import Checksum from "../islands/Checksum"
+import Showcase from "../islands/Showcase"
+import "../styles/site.css"
+const { en = false } = Astro.props
+const t = (zh: string, eng: string) => (en ? eng : zh)
+const docs = en ? "/en/docs" : "/docs"
+const pillars = [
+  [
+    t("阅读", "Reading"),
+    t("只留下文字。", "Give words room."),
+    t(
+      "五种纸面，三套排版。选中一句话，随手写下想法，或让 AI 在页边解释一个典故。",
+      "Five surfaces. Three type settings. Select a line to leave a thought or ask for a quiet explanation in the margin.",
+    ),
+  ],
+  [
+    t("书库", "Library"),
+    t("一部作品，一张书封。", "One cover per title."),
+    t(
+      "把同一本书的不同格式收在一起，整理作者和元数据。通过 OPDS，把书架带到其他设备。",
+      "Group formats by title, keep author and metadata together, and reach your collection on other devices with OPDS.",
+    ),
+  ],
+  [
+    t("书源", "Sources"),
+    t("从不同地方，读到干净的正文。", "Keep the text. Lose the clutter."),
+    t(
+      "开放书源连接文件、RSS 和网页。排版前自动去除重复标题和多余空行。",
+      "Open sources for files, RSS and web articles. Remove repeated headings and blank lines before typesetting.",
+    ),
+  ],
+  [
+    t("同步", "Sync"),
+    t("读到哪里，带到哪里。", "Your notes travel with you."),
+    t(
+      "自由选择 WebDAV、S3、iCloud 或 Docker 自托管。让摘录流向 Obsidian、Anki 和 Markdown，无需订阅。",
+      "Choose WebDAV, S3, iCloud or Docker. Take your thoughts to Obsidian, Anki and Markdown without a subscription.",
+    ),
+  ],
+]
+const platforms = [
+  { name: "macOS", Icon: Laptop },
+  { name: "iOS", Icon: Tablet },
+  { name: "Windows", Icon: Monitor },
+  { name: "Linux", Icon: Monitor },
+  { name: "Android", Icon: Smartphone },
+  { name: "Docker Server", Icon: Container },
+]
+---
+
+<Layout
+  en={en}
+  title={t("Noctua — 隐形的器皿，永恒的书本", "Noctua — The invisible vessel for timeless books")}
+  description={t(
+    "在浏览器里试读 Noctua。本地优先的开源阅读器。",
+    "Try Noctua, an open-source, local-first reader, in your browser.",
+  )}
+>
+  <Header en={en} />
+  <main>
+    <section class="hero frame">
+      <div class="intro">
+        <div class="eyebrow flex items-center">
+          <span></span>
+          {t("开源 · 本地优先", "Open source · Local first")}
+        </div>
+        <h1>
+          {t("隐形的器皿，", "The invisible")}
+          <br />
+          {t("永恒的书本", "vessel for")}{" "}
+          {en && (
+            <>
+              <br />
+              <em>timeless books</em>
+            </>
+          )}
+        </h1>
+        <p>
+          {t("一款安静的全平台阅读器。", "A quiet reader for every device.")}
+          <br />
+          {t("让书、笔记和阅读进度，始终留在你手里。", "Keep your books, notes and progress yours.")}
+        </p>
+        <div class="actions flex gap-3">
+          <a class="btn primary" href="/app">
+            {t("在线试读", "Read online")} <ArrowUpRight size={18} />
+          </a>
+          <a class="btn" href="#download">
+            <Download size={17} />
+            {t("下载客户端", "Download")}
+          </a>
+        </div>
+      </div>
+      <Showcase en={en} client:load />
+      <a class="explore inline-flex items-center gap-2" href="#features">
+        <ArrowDown size={15} /> {t("探索 Noctua", "Explore Noctua")}
+      </a>
+    </section>
+    <section id="features">
+      <div class="frame">
+        <h2 class="headline">{t("阅读的全部，藏于简。", "Everything a reader needs.")}</h2>
+        <div class="pillars grid md:grid-cols-2">
+          {pillars.map(([label, title, copy], i) => (
+            <article>
+              <small>
+                0{i + 1}　/　{label}
+              </small>
+              <h3>{title}</h3>
+              <p>{copy}</p>
+              <div class="scene">
+                {i === 0 && (
+                  <div class="selection-demo">
+                    <div class="glass flex">
+                      {[Highlighter, NotebookPen, BookOpen, MessagesSquare].map((Icon, j) => (
+                        <span class="inline-flex items-center gap-1.5">
+                          <Icon size={14} />
+                          {(en ? ["Mark", "Note", "Gloss", "Ask"] : ["划线", "想法", "释义", "问 AI"])[j]}
+                        </span>
+                      ))}
+                    </div>
+                    <span>{t("清风徐来，水波不兴。", "The river was still.")}</span>
+                  </div>
+                )}
+                {i === 1 &&
+                  books.map((book) => (
+                    <div class="shelf">
+                      <Cover book={book} />
+                    </div>
+                  ))}
+                {i === 2 && (
+                  <div class="purified flex items-center gap-6">
+                    <div>
+                      <i />
+                      <i />
+                      <i />
+                      <i />
+                      <i />
+                      <i />
+                    </div>
+                    <ArrowRight size={20} />
+                    <div>
+                      <b>{t("赤壁赋", "Chapter I")}</b>
+                      <i />
+                      <i />
+                      <i />
+                    </div>
+                  </div>
+                )}
+                {i === 3 && (
+                  <div class="cloud flex items-center">
+                    <FileText size={26} />
+                    <span></span>
+                    <div class="glass">
+                      <Cloud size={35} />
+                      <Check size={13} />
+                    </div>
+                    <span></span>
+                    <LibraryBig size={26} />
+                  </div>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+    <section id="download" class="frame">
+      <h2 class="headline">{t("随处翻开 Noctua。", "Open Noctua anywhere.")}</h2>
+      <p>
+        {t(
+          "原生客户端采用 MyGo 与 GPU 渲染。正式安装包发布前，可直接在浏览器里阅读。",
+          "Native clients use MyGo and GPU rendering. Read in your browser while native builds are in development.",
+        )}
+      </p>
+      <div class="platforms grid sm:grid-cols-2 lg:grid-cols-3">
+        {platforms.map(({ name, Icon }) => (
+          <div class="flex items-center gap-4">
+            <Icon size={23} />
+            {name}
+            {name === "Docker Server" ? (
+              <a class="ml-auto" href={docs + "#docker"}>
+                {t("部署指南", "Setup")} ↗
+              </a>
+            ) : (
+              <small class="ml-auto">{t("开发中", "In development")}</small>
+            )}
+          </div>
+        ))}
+      </div>
+      <div class="flex flex-wrap items-center gap-5">
+        <a class="btn primary" href="/app">
+          {t("打开阅读器", "Open reader")} <ArrowUpRight size={17} />
+        </a>
+        <Checksum en={en} client:visible />
+      </div>
+    </section>
+  </main>
+  <footer class="frame flex items-center justify-between">
+    <Brand />
+    <a href={docs}>{t("使用文档", "Documentation")} ↗</a>
+  </footer>
+</Layout>

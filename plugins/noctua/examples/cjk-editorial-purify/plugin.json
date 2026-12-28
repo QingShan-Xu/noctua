@@ -1,0 +1,12 @@
+{
+  "id": "cjk-editorial-purify",
+  "name": "CJK editorial cleanup",
+  "version": "1.0.0",
+  "description": "Normalize line endings and repair soft wraps between Han characters in prose.",
+  "capabilities": [
+    "purify_transform"
+  ],
+  "entrypoint": "main.js",
+  "permissions": [],
+  "sha256": "8ad34d7fbc3201bd4ce581006297a94b4a58d56ba950b18df0a18890bded497a"
+}

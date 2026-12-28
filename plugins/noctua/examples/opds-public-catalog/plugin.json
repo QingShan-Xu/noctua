@@ -1,0 +1,14 @@
+{
+  "id": "opds-public-catalog",
+  "name": "Public OPDS catalog",
+  "version": "1.0.0",
+  "description": "Search an OPDS 2 catalog and return its publication records.",
+  "capabilities": [
+    "content_source"
+  ],
+  "entrypoint": "main.js",
+  "permissions": [
+    "network:https"
+  ],
+  "sha256": "2cdcd3d835ee484beaf7062ba1300d7a1c791f3162629ca9a544f4226808433b"
+}

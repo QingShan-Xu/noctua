@@ -1,0 +1,12 @@
+---
+import Layout from "../components/Layout.astro"
+import App from "../islands/App"
+import "../styles/app.css"
+import "../styles/reader.css"
+import "../styles/desktop.css"
+import "../styles/plugins.css"
+---
+
+<Layout title="Noctua · 阅读器">
+  <App client:load />
+</Layout>

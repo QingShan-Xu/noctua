@@ -1,0 +1,29 @@
+---
+import "../styles/base.css"
+const {
+  en = false,
+  title = "Noctua",
+  description = "本地优先的开源阅读器，随时翻开自己的藏书。",
+} = Astro.props
+---
+
+<!doctype html>
+<html lang={en ? "en" : "zh-CN"}>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" href="/mark.svg" type="image/svg+xml" />
+    <script is:inline>
+      const theme = localStorage.getItem("noctua-theme")
+      document.documentElement.classList.toggle(
+        "dark",
+        theme ? theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches,
+      )
+    </script>
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>

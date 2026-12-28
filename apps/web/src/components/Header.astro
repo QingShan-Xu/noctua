@@ -1,0 +1,17 @@
+---
+import { Brand, Theme } from "./Optics"
+const { en = false, docs = false } = Astro.props
+const home = en ? "/en" : "/"
+---
+
+<header class="site-head frame flex items-center justify-between">
+  <Brand href={home} />
+  <nav class="flex items-center">
+    <a href={home + "#features"}>{en ? "Features" : "功能"}</a>
+    <a href={home + "#download"}>{en ? "Download" : "下载"}</a>
+    <a href={en ? "/en/docs" : "/docs"}>{en ? "Docs" : "文档"}</a>
+    <span></span>
+    <a href={(en ? "" : "/en") + (docs ? "/docs" : "") || "/"}>{en ? "中文" : "EN"}</a>
+    <Theme en={en} client:load />
+  </nav>
+</header>
