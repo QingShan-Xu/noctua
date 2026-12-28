@@ -1,17 +1,18 @@
 .DEFAULT_GOAL := help
-.PHONY: help build fmt test tidy vet
+.PHONY: help fmt server test tidy vet
 
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-z]+:.*## / { printf "  %-6s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
-build: ## Build ./zlib
-	go build ./cmd/zlib
-
 fmt: ## Format Go code
-	go fmt ./...
+	gofmt -w .
 
-test: ## Run the tests
+server: ## Build bin/noctua-server
+	CGO_ENABLED=0 go build -o bin/noctua-server ./apps/server
+
+test: ## Run Go and plugin tests
 	go test ./...
+	node --test plugins/noctua/examples.test.mjs
 
 tidy: ## Tidy go.mod and go.sum
 	go mod tidy
