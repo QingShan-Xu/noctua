@@ -1,0 +1,151 @@
+---
+import Layout from "./Layout.astro"
+import Header from "./Header.astro"
+import CatalogLinks from "../islands/CatalogLinks"
+import "../styles/site.css"
+const { en = false } = Astro.props
+const t = (zh: string, eng: string) => (en ? eng : zh)
+const sections = [
+  ["start", t("快速上手", "Quickstart")],
+  ["docker", t("Docker 自托管", "Docker self-hosting")],
+  ["opds", "OPDS"],
+  ["plugins", t("插件", "Plugins")],
+]
+---
+
+<Layout
+  en={en}
+  title={t("使用文档 · Noctua", "Documentation · Noctua")}
+  description={t(
+    "如何离线阅读、部署服务和连接私人书库。",
+    "Read offline, deploy the server and connect a private library.",
+  )}
+>
+  <Header en={en} docs />
+  <div class="docs frame">
+    <aside>
+      {sections.map(([id, label]) => (
+        <a href={"#" + id}>{label}</a>
+      ))}
+    </aside>
+    <main>
+      <h1 class="headline">{t("使用文档", "Documentation")}</h1>
+      <section id="start">
+        <h2>{sections[0][1]}</h2>
+        <p>
+          <a href="/app">{t("打开阅读器", "Open the reader")} ↗</a>{" "}
+          {t(
+            "从示例藏书开始，或将 EPUB、TXT、Markdown 拖进书库。首次加载完成后，书籍和批注会留在此浏览器的 IndexedDB 中。清除站点数据前，请在「思绪」导出笔记并保留原书。",
+            "Start with a sample or drop EPUB, TXT and Markdown files into Library. Books and annotations stay in IndexedDB in this browser after the first load. Keep your source files and export your notes from Thoughts before clearing site data.",
+          )}
+        </p>
+        <p>
+          {t(
+            "轻点中央显示工具栏，左右箭头翻页，Esc 返回。选中文字可以划线或批注。按 ⌘K 或 Ctrl K 搜索和执行指令。",
+            "Tap the centre for controls, use the arrow keys to turn pages and press Esc to return. Select text to highlight or annotate it. Open search and commands with ⌘K or Ctrl K.",
+          )}
+        </p>
+      </section>
+      <section id="docker">
+        <h2>{sections[1][1]}</h2>
+        <p>
+          {t(
+            "从包含服务端 Dockerfile 的源码构建镜像。将数据卷挂载到服务端数据目录，仅在本机开放端口。",
+            "Build from a checkout with the server Dockerfile. Mount a persistent volume at the server data directory and bind to loopback.",
+          )}
+        </p>
+        <pre><code>{'docker build -t noctua-server -f apps/server/Dockerfile .\ndocker run -d -p 127.0.0.1:8787:8787 -v noctua:/data noctua-server'}</code></pre>
+        <p>
+          {t(
+            "在「工作台 → 同步与 OPDS」连接服务。浏览器与服务跨域时，服务端需允许阅读器所在的来源。",
+            "Connect in Studio → Sync & OPDS. For cross-origin use, allow the reader origin on your server.",
+          )}
+        </p>
+      </section>
+      <section id="opds">
+        <h2>OPDS</h2>
+        <p>
+          {t(
+            "选择阅读器支持的版本，复制目录地址并添加到阅读器。在其他设备上，请将本机地址替换为你的服务器 HTTPS 地址。",
+            "Copy the catalog URL for the version your reader supports. On another device, replace the local server address with your server’s HTTPS address.",
+          )}
+        </p>
+        <CatalogLinks en={en} client:load />
+      </section>
+      <section id="plugins">
+        <h2>{sections[3][1]}</h2>
+        <p>
+          {t(
+            "Noctua Server 的微内核在 MoeJS 沙箱中隔离运行每个插件。插件自行提供界面，网页用独立的沙箱 iframe 承载。需要认证时，在插件窗口完成操作，阅读器会自动重试。插件作者请用脚本处理按钮点击，沙箱禁止原生表单提交。",
+            "The Noctua Server microkernel runs each plugin in an isolated MoeJS sandbox. The web app displays the plugin’s own interface in a sandboxed iframe. Complete any requested authentication there and the reader retries your action. Plugin authors should use scripted buttons because the sandbox blocks native form submission.",
+          )}
+        </p>
+        <p>
+          {t(
+            "连接服务器后，打开「工作台 → 插件」。输入可信的 registry.json 地址，或从服务器的 -import-dir 目录加载索引。市场安装会自动提交 SHA-256 供服务端校验。启用书源后，在首页「书源」搜索并下载入库。离线时可继续阅读已缓存的书。",
+            "Connect to your server and open Studio → Plugins. Load a trusted registry.json URL or a path under the server’s -import-dir. The market supplies the SHA-256 digest for verification. Enable a content source and open Sources on the home screen to find and add books. Cached books remain available offline.",
+          )}
+        </p>
+      </section>
+    </main>
+  </div>
+</Layout>
+<style>
+  .docs {
+    display: grid;
+    grid-template-columns: 23% minmax(0, 700px);
+    margin-block: 75px 130px;
+    gap: 5%;
+  }
+  aside {
+    display: flex;
+    flex-direction: column;
+    gap: 23px;
+    color: var(--sub);
+    font-size: 15px;
+    align-self: start;
+    position: sticky;
+    top: 48px;
+  }
+  aside a:hover {
+    color: var(--ink);
+  }
+  main a {
+    text-decoration: underline;
+    text-underline-offset: 5px;
+    color: var(--ink);
+  }
+  h2 {
+    font-size: 24px;
+    font-weight: 550;
+    margin: 47px 0 14px;
+  }
+  p {
+    font-size: 16px;
+    color: var(--sub);
+    line-height: 1.9;
+    margin: 12px 0;
+  }
+  pre {
+    overflow: auto;
+    border-radius: 14px;
+    background: var(--wash);
+    padding: 24px;
+    font-size: 13px;
+    line-height: 2;
+  }
+  @media (max-width: 740px) {
+    .docs {
+      display: block;
+      margin-top: 34px;
+    }
+    aside {
+      position: static;
+      flex-direction: row;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin-bottom: 40px;
+      font-size: 13px;
+    }
+  }
+</style>

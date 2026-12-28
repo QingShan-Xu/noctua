@@ -1,0 +1,14 @@
+{
+  "id": "local-kokoro-tts",
+  "name": "Local Kokoro speech",
+  "version": "1.0.0",
+  "description": "Speak the selected passage with a host-managed offline Kokoro engine.",
+  "capabilities": [
+    "assist"
+  ],
+  "entrypoint": "main.js",
+  "permissions": [
+    "assist:local-tts"
+  ],
+  "sha256": "0fd073d9556a2f56e3eb1a24ee7df4b22ee80b68e328539e666fad07eb1cbfbf"
+}

@@ -1,0 +1,375 @@
+package plugin
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/MoeForge/moejs"
+	"github.com/heartleo/zlib/core/model"
+	"github.com/heartleo/zlib/core/reader"
+)
+
+func check(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func write(t *testing.T, dir, name, data string) {
+	t.Helper()
+	file := filepath.Join(dir, name)
+	check(t, os.MkdirAll(filepath.Dir(file), 0700))
+	check(t, os.WriteFile(file, []byte(data), 0600))
+}
+
+func fixture(t *testing.T, id, body string) string {
+	t.Helper()
+	dir := t.TempDir()
+	write(t, dir, "main.mjs", body)
+	write(t, dir, "plugin.json", fmt.Sprintf(`{"id":%q,"name":"Fixture","version":"1.0.0","description":"Mock","entrypoint":"main.mjs","capabilities":["content_source","deliver_book"],"permissions":["storage:sandbox","network:http","ui:webview"],"ui":"ui/index.html","sha256":"%x"}`, id, sha256.Sum256([]byte(body))))
+	write(t, dir, "ui/index.html", "<head></head>")
+	return dir
+}
+
+func manager(t *testing.T, opts Options) *Manager {
+	t.Helper()
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "NOCTUA_PROXY", "ZLIB_PROXY"} {
+		t.Setenv(name, "")
+	}
+	m, err := NewManager(t.TempDir(), opts)
+	check(t, err)
+	t.Cleanup(m.Close)
+	return m
+}
+
+func install(t *testing.T, m *Manager, id, body string) model.InstalledPlugin {
+	t.Helper()
+	p, err := m.InstallFromDir(fixture(t, id, body), "")
+	check(t, err)
+	return p
+}
+
+func TestModulesAndIsolation(t *testing.T) {
+	m := manager(t, Options{})
+	for _, id := range []string{"one", "two"} {
+		dir := fixture(t, id, `
+   import {store} from "./lib/write.ts"
+   import {readFileSync} from "node:fs"
+   let count=0
+   export async function save(){
+    await store(noctua.pluginId)
+    const {text}=await import("./lib/read.js")
+    return [++count,text(readFileSync(noctua.dataDir+"/state"))]
+   }
+   export function read(name){return readFileSync(name,"utf8")}
+   export function dynamic(){return Function("return 1")()}
+   export function escape(){return import("../outside.js")}
+   export async function error(){throw Error("fixture failure")}
+   export async function alive(){setInterval(()=>{},100);await new Promise(r=>setTimeout(r,1));return true}
+  `)
+		write(t, dir, "lib/write.ts", `import {writeFile} from "node:fs/promises";export async function store(s:string){await writeFile("state",s)}`)
+		write(t, dir, "lib/read.js", `import {Buffer} from "node:buffer"; export function text(b){return Buffer.from(b).toString()}`)
+		p, err := m.InstallFromDir(dir, "")
+		check(t, err)
+		if !slices.Contains(p.Methods, "save") || !p.HasUI || !p.Enabled {
+			t.Fatal(p)
+		}
+	}
+	var wg sync.WaitGroup
+	for range 6 {
+		for _, id := range []string{"one", "two"} {
+			wg.Go(func() {
+				v, err := m.Call(t.Context(), id, "save")
+				if err != nil || string(v.Result) != `[1,"`+id+`"]` {
+					t.Errorf("%s: %s %v", id, v.Result, err)
+				}
+			})
+		}
+	}
+	wg.Wait()
+	for _, name := range []string{"../state.json", "/data/../../two/data/state", "/etc/passwd"} {
+		if _, err := m.Call(t.Context(), "one", "read", name); err == nil {
+			t.Fatal("escaped", name)
+		}
+	}
+	for _, name := range []string{"dynamic", "escape", "missing"} {
+		if _, err := m.Call(t.Context(), "one", name); err == nil {
+			t.Fatal(name)
+		}
+	}
+	if _, err := m.Call(t.Context(), "one", "error"); err == nil || !strings.Contains(err.Error(), "fixture failure") {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	_, err := m.Call(ctx, "one", "alive")
+	check(t, err)
+}
+
+func TestInterruptAndMemory(t *testing.T) {
+	m := manager(t, Options{Timeout: 2 * time.Second, MemoryLimit: 4 << 20})
+	install(t, m, "limits", `
+ export function spin(){while(true){}}
+ export function pending(){return new Promise(()=>{})}
+ export async function later(){await Promise.resolve(1);for(;;){}}
+ export function oom(){const keep=[];for(;;)keep.push(new Uint8Array(256*1024))}
+ export function ok(){return 7}
+ `)
+	for _, method := range []string{"spin", "later", "pending"} {
+		ctx, cancel := context.WithTimeout(t.Context(), 80*time.Millisecond)
+		_, err := m.Call(ctx, "limits", method)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(method, err)
+		}
+	}
+	if _, err := m.Call(t.Context(), "limits", "oom"); !errors.Is(err, moejs.ErrMemoryLimit) {
+		t.Fatalf("want memory interrupt, got %v", err)
+	}
+	v, err := m.Call(t.Context(), "limits", "ok")
+	check(t, err)
+	if string(v.Result) != "7" {
+		t.Fatal(v)
+	}
+}
+
+func TestPackageBoundaries(t *testing.T) {
+	m := manager(t, Options{})
+	dir := fixture(t, "demo", "export function hello(){}")
+	hash, err := DirectorySHA256(dir)
+	check(t, err)
+	write(t, dir, "ui/index.html", "changed")
+	if _, err = m.InstallFromDir(dir, hash); err == nil {
+		t.Fatal("UI tampering accepted")
+	}
+	manifest := filepath.Join(dir, "plugin.json")
+	raw, err := os.ReadFile(manifest)
+	check(t, err)
+	for _, bad := range []string{"ui/../main.js", "../index.html", "ui/missing.html", "ui", "ui/folder", "/index.html"} {
+		check(t, os.MkdirAll(filepath.Join(dir, "ui", "folder"), 0700))
+		write(t, dir, "plugin.json", strings.Replace(string(raw), "ui/index.html", bad, 1))
+		if _, e := reader.LoadPluginManifest(manifest); e == nil {
+			t.Fatal(bad)
+		}
+	}
+	write(t, dir, "plugin.json", string(raw))
+	if err = os.Symlink(manifest, filepath.Join(dir, "ui", "link")); err == nil {
+		if _, e := m.InstallFromDir(dir, ""); e == nil {
+			t.Fatal("symlink accepted")
+		}
+	}
+	if _, e := m.InstallFromDir(fixture(t, "bad", `import "../escape.js"`), ""); e == nil {
+		t.Fatal("escaped import")
+	}
+	if len(m.List()) != 0 {
+		t.Fatal(m.List())
+	}
+}
+
+func TestZipLifecycle(t *testing.T) {
+	m := manager(t, Options{})
+	dir := fixture(t, "test", `export function go(){return true}`)
+	for _, extra := range []string{"../escape", "ui/../../outside", "/absolute", "asset"} {
+		var buf bytes.Buffer
+		z := zip.NewWriter(&buf)
+		check(t, z.AddFS(os.DirFS(dir)))
+		_, err := z.Create(extra)
+		check(t, err)
+		check(t, z.Close())
+		file := filepath.Join(t.TempDir(), "test.zip")
+		check(t, os.WriteFile(file, buf.Bytes(), 0600))
+		_, err = m.Install(t.Context(), InstallRequest{Path: file, SHA256: fmt.Sprintf("%x", sha256.Sum256(buf.Bytes()))})
+		if extra != "asset" {
+			if err == nil {
+				t.Fatal(extra)
+			}
+			continue
+		}
+		check(t, err)
+	}
+	_, err := m.SetEnabled("test", false)
+	check(t, err)
+	other, err := NewManager(filepath.Dir(m.dir), Options{})
+	check(t, err)
+	defer other.Close()
+	if _, err = other.Call(t.Context(), "test", "go"); !errors.Is(err, fs.ErrPermission) {
+		t.Fatal(err)
+	}
+	_, err = other.SetEnabled("test", true)
+	check(t, err)
+	_, err = other.Call(t.Context(), "test", "go")
+	check(t, err)
+	check(t, other.Uninstall("test"))
+	if len(other.List()) != 0 {
+		t.Fatal(other.List())
+	}
+}
+
+func TestRedirectAndSSRF(t *testing.T) {
+	final := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/first" {
+			http.Redirect(w, r, "/last", 302)
+			return
+		}
+		for _, k := range []string{"Cookie", "Authorization", "remix-userid", "remix-userkey", "X-Api-Key", "Referer"} {
+			if r.Header.Get(k) != "" {
+				t.Errorf("leaked %s", k)
+			}
+		}
+		w.Write([]byte("ok"))
+	}))
+	defer final.Close()
+	start := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Cookie") == "" || r.Header.Get("Authorization") == "" || r.Header.Get("remix-userkey") == "" {
+			t.Error("same-origin credentials lost")
+		}
+		if r.URL.Path == "/" {
+			http.Redirect(w, r, "/next", 302)
+			return
+		}
+		http.Redirect(w, r, final.URL+"/first", 302)
+	}))
+	defer start.Close()
+	const body = `export async function get(url){return (await fetch(url,{headers:{Cookie:"fixture",Authorization:"fixture","remix-userid":"fixture","remix-userkey":"FAKE-KEY","X-Api-Key":"fixture"}})).text()}`
+	m := manager(t, Options{AllowLoopbackForTests: true})
+	install(t, m, "test", body)
+	v, err := m.Call(t.Context(), "test", "get", start.URL)
+	check(t, err)
+	if string(v.Result) != `"ok"` {
+		t.Fatal(v)
+	}
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("private target reached proxy") }))
+	defer proxy.Close()
+	for _, p := range []string{"", proxy.URL} {
+		denied := manager(t, Options{Proxy: p})
+		install(t, denied, "test", body)
+		for _, url := range []string{start.URL, "http://169.254.169.254", "http://[::1]", "http://[::ffff:127.0.0.1]", "http://192.168.1.1", "http://100.100.100.200"} {
+			if _, err := denied.Call(t.Context(), "test", "get", url); err == nil {
+				t.Fatal("accepted", url)
+			}
+		}
+	}
+}
+
+func TestSourceAndTransfers(t *testing.T) {
+	m := manager(t, Options{})
+	p := install(t, m, "test", `
+ import {writeFile,readFile} from "node:fs/promises"
+ export const search=async()=>({needsAuth:true,message:"Sign in"})
+ export function getTOC(){return [{href:"chapter"}]}
+ export function getChapter(href){return href}
+ export async function download(ref,dest){
+  await writeFile(dest,ref)
+  if(ref==="fail")throw Error("fail")
+  return {path:ref==="escape"?"/data/state":dest,format:"txt"}
+ }
+ export async function deliver(file,meta){return [file,await readFile(file,"utf8"),meta]}
+ `)
+	src, err := m.Provider(p.Manifest.ID)
+	check(t, err)
+	if src.Kind() != model.SourceKindPlugin {
+		t.Fatal(src)
+	}
+	var auth *ErrAuthRequired
+	if _, err = src.Search(t.Context(), "query", 1); !errors.As(err, &auth) || auth.PluginID != "test" {
+		t.Fatal(err)
+	}
+	chapters, err := src.GetTOC(t.Context(), "toc")
+	check(t, err)
+	if v, err := src.GetContent(t.Context(), chapters[0].Href); err != nil || v != "chapter" {
+		t.Fatal(v, err)
+	}
+	for _, ref := range []string{"fail", "escape", ""} {
+		if _, err = m.Acquire(t.Context(), "test", ref); err == nil {
+			t.Fatal("accepted", ref)
+		}
+	}
+	file, err := m.Acquire(t.Context(), "test", "text")
+	check(t, err)
+	defer os.Remove(file)
+	result, err := m.Deliver(t.Context(), "test", file, "meta")
+	check(t, err)
+	var v []string
+	check(t, json.Unmarshal(result.Result, &v))
+	if len(v) != 3 || !strings.HasPrefix(v[0], "/data/.inbox/") || v[1] != "text" || v[2] != "meta" {
+		t.Fatal(v)
+	}
+	for _, name := range []string{".inbox", ".downloads"} {
+		files, err := os.ReadDir(filepath.Join(m.dir, "test", "data", name))
+		if err != nil || len(files) != 0 {
+			t.Fatal(files, err)
+		}
+	}
+}
+
+func TestPermissionBoundary(t *testing.T) {
+	m := manager(t, Options{AllowLoopbackForTests: true})
+	dir := fixture(t, "restricted", `
+  export async function read(){return (await import("node:fs")).readFileSync("/data/state")}
+  export async function get(url){return (await fetch(url)).status}
+  export function noop(){}
+ `)
+	file := filepath.Join(dir, "plugin.json")
+	raw, err := os.ReadFile(file)
+	check(t, err)
+	write(t, dir, "plugin.json", strings.Replace(string(raw), `"storage:sandbox","network:http"`, `"network:https"`, 1))
+	_, err = m.InstallFromDir(dir, "")
+	check(t, err)
+	write(t, m.dir, "restricted/data/state", "fixture")
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("HTTP request escaped permission check") }))
+	defer server.Close()
+	if _, err = m.Call(t.Context(), "restricted", "read"); err == nil {
+		t.Fatal("read without storage grant")
+	}
+	if _, err = m.Call(t.Context(), "restricted", "get", server.URL); err == nil {
+		t.Fatal("HTTP without grant")
+	}
+	result, err := m.Call(t.Context(), "restricted", "noop")
+	check(t, err)
+	if string(result.Result) != "null" {
+		t.Fatal("missing null result")
+	}
+}
+
+func TestDirectoryLinksCannotEscape(t *testing.T) {
+	m := manager(t, Options{})
+	install(t, m, "first", `import {readFile} from "node:fs/promises";export function read(){return readFile("link","utf8")}`)
+	install(t, m, "second", `export function test(){}`)
+	write(t, m.dir, "second/data/other", "fixture")
+	link := filepath.Join(m.dir, "first", "data", "link")
+	if err := os.Symlink(filepath.Join("..", "..", "second", "data", "other"), link); err != nil {
+		t.Skip("symlinks unavailable")
+	}
+	if _, err := m.Call(t.Context(), "first", "read"); err == nil {
+		t.Fatal("data link escaped root")
+	}
+}
+
+func TestRedirectLimits(t *testing.T) {
+	from := httptest.NewRequest("GET", "https://catalog.example/item", nil)
+	req := httptest.NewRequest("GET", "http://catalog.example/item", nil)
+	if err := checkRedirect(req, []*http.Request{from}); err == nil {
+		t.Fatal("HTTPS downgrade allowed")
+	}
+	chain := slices.Repeat([]*http.Request{from}, 10)
+	check(t, checkRedirect(from, chain))
+	if err := checkRedirect(from, append(chain, from)); err == nil {
+		t.Fatal("eleventh redirect allowed")
+	}
+}

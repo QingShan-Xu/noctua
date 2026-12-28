@@ -1,0 +1,14 @@
+{
+  "id": "obsidian-daily-notes",
+  "name": "Obsidian daily notes",
+  "version": "1.0.0",
+  "description": "Append an attributed Markdown quotation to the chosen daily note.",
+  "capabilities": [
+    "export_knowledge"
+  ],
+  "entrypoint": "main.js",
+  "permissions": [
+    "export:markdown"
+  ],
+  "sha256": "674c9b3afc400190baa64abc401114d9da9a616e1844c981a72ea32b8f038b8d"
+}

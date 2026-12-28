@@ -1,0 +1,24 @@
+.catalog-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--rim);
+}
+.catalog-version {
+  font: 12px/1.5 var(--sans);
+  color: var(--sub);
+  margin-bottom: 4px;
+}
+.catalog-row a {
+  font:
+    13px/1.5 ui-monospace,
+    monospace;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.catalog-row a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
