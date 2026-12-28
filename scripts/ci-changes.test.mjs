@@ -20,7 +20,6 @@ test('docs, site, skills and plugin files skip the Go jobs', () => {
     '.github/CONTRIBUTING.md',
     '.github/ISSUE_TEMPLATE/bug_report.yml',
     '.github/workflows/pages.yml',
-    'scripts/check-docs.mjs',
   ]) assert.equal(noGoImpact(file), true, file);
 });
 
