@@ -54,6 +54,7 @@ type installed struct {
 
 type state struct {
 	Enabled     bool   `json:"enabled"`
+	ShowOnHome  *bool  `json:"show_on_home,omitempty"`
 	InstalledAt int64  `json:"installed_at"`
 	SHA256      string `json:"sha256"`
 }
@@ -130,15 +131,19 @@ func prepare(base string, st state) (*installed, error) {
 	if err != nil {
 		return nil, err
 	}
-	info := model.InstalledPlugin{Manifest: manifest, Enabled: st.Enabled, InstalledAt: st.InstalledAt, Methods: code.module.Exports(), HasUI: manifest.UI != ""}
+	showOnHome := true
+	if st.ShowOnHome != nil {
+		showOnHome = *st.ShowOnHome
+	}
+	info := model.InstalledPlugin{Manifest: manifest, Enabled: st.Enabled, ShowOnHome: showOnHome, InstalledAt: st.InstalledAt, Methods: code.module.Exports(), HasUI: manifest.UI != ""}
 	if info.HasUI {
 		info.UIURL = "/api/v1/plugins/" + manifest.ID + "/ui/"
 	}
 	return &installed{info: info, code: code, dataDir: data, digest: digest, busy: make(chan struct{}, 1)}, nil
 }
 
-func (p *installed) save(enabled bool) error {
-	b, err := json.Marshal(state{enabled, p.info.InstalledAt, p.digest})
+func (p *installed) save(enabled, showOnHome bool) error {
+	b, err := json.Marshal(state{Enabled: enabled, ShowOnHome: &showOnHome, InstalledAt: p.info.InstalledAt, SHA256: p.digest})
 	if err != nil {
 		return err
 	}
@@ -324,7 +329,7 @@ func (m *Manager) Install(ctx context.Context, req InstallRequest) (model.Instal
 	if req.SHA256 == "" && p.info.Manifest.SHA256 == "" {
 		return zero, errors.New("missing plugin SHA-256")
 	}
-	if err = p.save(true); err != nil {
+	if err = p.save(true, true); err != nil {
 		return zero, err
 	}
 	id := p.info.Manifest.ID
@@ -444,12 +449,33 @@ func (m *Manager) SetEnabled(id string, enabled bool) (model.InstalledPlugin, er
 		return model.InstalledPlugin{}, err
 	}
 	defer release()
-	if err = p.save(enabled); err != nil {
+	m.mu.RLock()
+	showOnHome := p.info.ShowOnHome
+	m.mu.RUnlock()
+	if err = p.save(enabled, showOnHome); err != nil {
 		return model.InstalledPlugin{}, err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p.info.Enabled = enabled
+	return p.snapshot(), nil
+}
+
+func (m *Manager) SetShowOnHome(id string, show bool) (model.InstalledPlugin, error) {
+	p, release, err := m.acquire(context.Background(), id)
+	if err != nil {
+		return model.InstalledPlugin{}, err
+	}
+	defer release()
+	m.mu.RLock()
+	enabled := p.info.Enabled
+	m.mu.RUnlock()
+	if err = p.save(enabled, show); err != nil {
+		return model.InstalledPlugin{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p.info.ShowOnHome = show
 	return p.snapshot(), nil
 }
 

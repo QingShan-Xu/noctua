@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/heartleo/zlib/core/model"
@@ -36,6 +37,41 @@ func (s *api) studioRoutes(m *http.ServeMux) {
 		}
 		configs, err := s.ImportLegado(data)
 		list(w, configs, err)
+	})
+	m.HandleFunc("PATCH /api/v1/sources/{id}", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ShowOnHome *bool `json:"show_on_home"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		if req.ShowOnHome == nil {
+			problem(w, 400, "missing show_on_home")
+			return
+		}
+		v, err := s.SetSourceShowOnHome(r.PathValue("id"), *req.ShowOnHome)
+		respond(w, v, err)
+	})
+	m.HandleFunc("GET /api/v1/sources/home", func(w http.ResponseWriter, r *http.Request) {
+		list(w, s.ListHomeSources(r.Context()), r.Context().Err())
+	})
+	m.HandleFunc("GET /api/v1/sources/discover", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		page, _ := strconv.Atoi(q.Get("page"))
+		v, err := s.DiscoverHomeAggregated(r.Context(), q.Get("category"), max(1, page))
+		respond(w, v, err)
+	})
+	m.HandleFunc("GET /api/v1/sources/search", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		page, _ := strconv.Atoi(q.Get("page"))
+		v, err := s.SearchAllSources(r.Context(), q.Get("q"), max(1, page))
+		list(w, v, err)
+	})
+	m.HandleFunc("GET /api/v1/sources/{id}/chart", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		page, _ := strconv.Atoi(q.Get("page"))
+		v, err := s.DiscoverSourceChart(r.Context(), r.PathValue("id"), q.Get("chart"), q.Get("category"), max(1, page))
+		list(w, v, err)
 	})
 	m.HandleFunc("GET /api/v1/purify", func(w http.ResponseWriter, r *http.Request) {
 		rules, err := s.Store.ListPurifyRules()

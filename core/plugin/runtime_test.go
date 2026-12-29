@@ -22,6 +22,7 @@ import (
 	"github.com/MoeForge/moejs"
 	"github.com/heartleo/zlib/core/model"
 	"github.com/heartleo/zlib/core/reader"
+	"github.com/heartleo/zlib/core/source"
 )
 
 func check(t *testing.T, err error) {
@@ -371,5 +372,129 @@ func TestRedirectLimits(t *testing.T) {
 	check(t, checkRedirect(from, chain))
 	if err := checkRedirect(from, append(chain, from)); err == nil {
 		t.Fatal("eleventh redirect allowed")
+	}
+}
+
+func TestShowOnHomePersistence(t *testing.T) {
+	m := manager(t, Options{})
+	p := install(t, m, "homeflag", `export function categories(){return []}`)
+	if !p.ShowOnHome {
+		t.Fatal("newly installed plugin should default ShowOnHome to true")
+	}
+	updated, err := m.SetShowOnHome("homeflag", false)
+	check(t, err)
+	if updated.ShowOnHome || !updated.Enabled {
+		t.Fatalf("unexpected state after SetShowOnHome(false): %+v", updated)
+	}
+	// Toggling Enabled preserves ShowOnHome.
+	updated, err = m.SetEnabled("homeflag", false)
+	check(t, err)
+	if updated.ShowOnHome || updated.Enabled {
+		t.Fatalf("SetEnabled overwrote ShowOnHome: %+v", updated)
+	}
+	updated, err = m.SetEnabled("homeflag", true)
+	check(t, err)
+	if updated.ShowOnHome || !updated.Enabled {
+		t.Fatalf("SetEnabled(true) overwrote ShowOnHome: %+v", updated)
+	}
+
+	// Reload from disk and confirm persistence.
+	reloaded, err := NewManager(filepath.Dir(m.dir), Options{})
+	check(t, err)
+	defer reloaded.Close()
+	got, err := reloaded.Get("homeflag")
+	check(t, err)
+	if got.ShowOnHome {
+		t.Fatalf("ShowOnHome=false did not survive reload: %+v", got)
+	}
+
+	// Simulate legacy state.json without show_on_home key -> defaults to true.
+	statePath := filepath.Join(m.dir, "homeflag", "state.json")
+	raw, err := os.ReadFile(statePath)
+	check(t, err)
+	var st map[string]any
+	check(t, json.Unmarshal(raw, &st))
+	delete(st, "show_on_home")
+	legacyBytes, err := json.Marshal(st)
+	check(t, err)
+	check(t, os.WriteFile(statePath, legacyBytes, 0600))
+
+	legacyMgr, err := NewManager(filepath.Dir(m.dir), Options{})
+	check(t, err)
+	defer legacyMgr.Close()
+	got, err = legacyMgr.Get("homeflag")
+	check(t, err)
+	if !got.ShowOnHome {
+		t.Fatalf("legacy state.json without show_on_home should default to true: %+v", got)
+	}
+}
+
+func TestChartProviderNativeAndFallback(t *testing.T) {
+	m := manager(t, Options{})
+
+	// 1. Native charts() + chart(chartId, category, page)
+	install(t, m, "native", `
+		export function charts(){ return [{id:"hot",name:"热门",description:"Top picks"}] }
+		export function chart(chartId, category, page){
+			return [{book_url:"n:1", title:chartId + ":" + category + ":" + page}]
+		}
+	`)
+	prov, err := m.Provider("native")
+	check(t, err)
+	cp, ok := prov.(source.ChartProvider)
+	if !ok {
+		t.Fatal("plugin provider must implement source.ChartProvider")
+	}
+	charts, err := cp.Charts(t.Context())
+	check(t, err)
+	if len(charts) != 1 || charts[0].ID != "hot" || charts[0].Name != "热门" {
+		t.Fatalf("unexpected native charts: %+v", charts)
+	}
+	books, err := cp.Chart(t.Context(), "hot", "科幻", 2)
+	check(t, err)
+	if len(books) != 1 || books[0].Title != "hot:科幻:2" || books[0].SourceID != "native" {
+		t.Fatalf("unexpected native chart books: %+v", books)
+	}
+
+	// 2. Legacy plugin without charts()/chart(): synthesizes charts from categories(kind=="chart")
+	// and falls back to discover().
+	install(t, m, "legacy", `
+		export function categories(){
+			return [
+				{name:"热门", url:"popular", kind:"chart"},
+				{name:"科幻", url:"q:科幻", channel:"publish", standard:"科幻", kind:"category"}
+			]
+		}
+		export function discover(cat, page){
+			return [{book_url:"l:1", title:"discover:" + cat + ":" + page}]
+		}
+	`)
+	legacyProv, err := m.Provider("legacy")
+	check(t, err)
+	legacyCP := legacyProv.(source.ChartProvider)
+	charts, err = legacyCP.Charts(t.Context())
+	check(t, err)
+	if len(charts) != 1 || charts[0].ID != "popular" || charts[0].Name != "热门" {
+		t.Fatalf("unexpected synthesized charts: %+v", charts)
+	}
+	books, err = legacyCP.Chart(t.Context(), "popular", "", 1)
+	check(t, err)
+	if len(books) != 1 || books[0].Title != "discover:popular:1" {
+		t.Fatalf("unexpected fallback chart(no cat): %+v", books)
+	}
+	books, err = legacyCP.Chart(t.Context(), "popular", "科幻", 3)
+	check(t, err)
+	if len(books) != 1 || books[0].Title != "discover:q:科幻:3" {
+		t.Fatalf("unexpected fallback chart(with cat): %+v", books)
+	}
+
+	// 3. Minimal plugin without charts() or categories() returns empty charts, no error.
+	install(t, m, "minimal", `export function discover(){ return [] }`)
+	minProv, err := m.Provider("minimal")
+	check(t, err)
+	charts, err = minProv.(source.ChartProvider).Charts(t.Context())
+	check(t, err)
+	if len(charts) != 0 {
+		t.Fatalf("expected empty charts, got %+v", charts)
 	}
 }

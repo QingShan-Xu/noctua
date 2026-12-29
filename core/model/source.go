@@ -1,6 +1,9 @@
 package model
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // SourceKind identifies the protocol behind a ContentSource.
 type SourceKind string
@@ -27,6 +30,43 @@ type SourceConfig struct {
 	UpdatedAt  int64      `json:"updated_at"`
 }
 
+// ShowOnHome reports whether this content source participates in Home aggregation.
+// Sources without an explicit show_on_home flag default to true.
+func (s SourceConfig) ShowOnHome() bool {
+	if s.ConfigJSON == "" {
+		return true
+	}
+	var cfg struct {
+		ShowOnHome *bool `json:"show_on_home"`
+	}
+	if err := json.Unmarshal([]byte(s.ConfigJSON), &cfg); err != nil || cfg.ShowOnHome == nil {
+		return true
+	}
+	return *cfg.ShowOnHome
+}
+
+// SetShowOnHome records the show_on_home preference inside ConfigJSON while
+// preserving all other existing JSON fields.
+func (s *SourceConfig) SetShowOnHome(show bool) {
+	if s == nil {
+		return
+	}
+	obj := make(map[string]json.RawMessage)
+	if trimmed := strings.TrimSpace(s.ConfigJSON); trimmed != "" {
+		if err := json.Unmarshal([]byte(trimmed), &obj); err != nil || obj == nil {
+			obj = make(map[string]json.RawMessage)
+		}
+	}
+	if show {
+		obj["show_on_home"] = json.RawMessage("true")
+	} else {
+		obj["show_on_home"] = json.RawMessage("false")
+	}
+	if raw, err := json.Marshal(obj); err == nil {
+		s.ConfigJSON = string(raw)
+	}
+}
+
 // SourceBook is a normalized search or discovery entry returned by any ContentSource.
 type SourceBook struct {
 	SourceID      string   `json:"source_id"`
@@ -35,6 +75,8 @@ type SourceBook struct {
 	TOCURL        string   `json:"toc_url,omitempty"`
 	Title         string   `json:"title"`
 	Authors       []string `json:"authors,omitempty"`
+	ISBN          string   `json:"isbn,omitempty"`
+	Channel       string   `json:"channel,omitempty"`
 	CoverURL      string   `json:"cover_url,omitempty"`
 	Description   string   `json:"description,omitempty"`
 	Tags          []string `json:"tags,omitempty"`
@@ -46,8 +88,37 @@ type SourceBook struct {
 
 // SourceCategory describes one discoverable shelf/feed inside a ContentSource.
 type SourceCategory struct {
-	Name string `json:"name"`
-	URL  string `json:"url"`
+	Name     string `json:"name"`
+	URL      string `json:"url"`
+	Channel  string `json:"channel,omitempty"`
+	Standard string `json:"standard,omitempty"`
+	Kind     string `json:"kind,omitempty"`
+}
+
+// SourceChart describes one ranked chart or editorial list inside a ContentSource.
+type SourceChart struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
+// MergedBook groups identical books returned across multiple content sources.
+type MergedBook struct {
+	Key     string       `json:"key"`
+	Primary SourceBook   `json:"primary"`
+	Sources []SourceBook `json:"sources"`
+}
+
+// HomeSourceInfo describes an enabled content source and its discovery surfaces.
+type HomeSourceInfo struct {
+	ID         string           `json:"id"`
+	Name       string           `json:"name"`
+	Kind       SourceKind       `json:"kind"`
+	Enabled    bool             `json:"enabled"`
+	ShowOnHome bool             `json:"show_on_home"`
+	Priority   int              `json:"priority"`
+	Charts     []SourceChart    `json:"charts,omitempty"`
+	Categories []SourceCategory `json:"categories,omitempty"`
 }
 
 // PurifyScope defines where a text purification rule applies.
@@ -169,6 +240,7 @@ type PluginRegistryEntry struct {
 type InstalledPlugin struct {
 	Manifest    PluginManifest `json:"manifest"`
 	Enabled     bool           `json:"enabled"`
+	ShowOnHome  bool           `json:"show_on_home"`
 	HasUI       bool           `json:"has_ui"`
 	UIURL       string         `json:"ui_url,omitempty"`
 	Methods     []string       `json:"methods"`

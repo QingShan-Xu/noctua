@@ -39,16 +39,27 @@ func (s *api) pluginRoutes(m *http.ServeMux) {
 	m.HandleFunc("POST "+pluginBase+"/install", s.install)
 	m.HandleFunc("PATCH "+pluginBase+"/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Enabled *bool `json:"enabled"`
+			Enabled    *bool `json:"enabled"`
+			ShowOnHome *bool `json:"show_on_home"`
 		}
 		if !decode(w, r, &req) {
 			return
 		}
-		if req.Enabled == nil {
-			problem(w, 400, "missing enabled")
+		if req.Enabled == nil && req.ShowOnHome == nil {
+			problem(w, 400, "missing enabled or show_on_home")
 			return
 		}
-		v, err := s.SetPluginEnabled(r.PathValue("id"), *req.Enabled)
+		id := r.PathValue("id")
+		var (
+			v   any
+			err error
+		)
+		if req.Enabled != nil {
+			v, err = s.SetPluginEnabled(id, *req.Enabled)
+		}
+		if err == nil && req.ShowOnHome != nil {
+			v, err = s.SetPluginShowOnHome(id, *req.ShowOnHome)
+		}
 		respond(w, v, err)
 	})
 	m.HandleFunc("DELETE "+pluginBase+"/{id}", func(w http.ResponseWriter, r *http.Request) { deleted(w, s.UninstallPlugin(r.PathValue("id"))) })
