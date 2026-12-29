@@ -26,6 +26,9 @@ mkdir -p "$contents/MacOS" "$resources" "$stage/AppIcon.iconset"
 cp "$bin/Noctua" "$contents/MacOS/"
 cp .build/noctua-core .build/noctua-tools "$resources/"
 cp -R Sources/Noctua/Books "$resources/"
+for bundle in "$bin"/*.bundle; do
+    [[ -d "$bundle" ]] && cp -R "$bundle" "$resources/"
+done
 swift scripts/Icon.swift "$stage/AppIcon.iconset"
 iconutil --convert icns -o "$resources/AppIcon.icns" "$stage/AppIcon.iconset"
 cat > "$contents/Info.plist" <<'PLIST'

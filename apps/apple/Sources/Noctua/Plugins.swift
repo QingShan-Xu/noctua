@@ -1,3 +1,4 @@
+import KubaiIcons
 import SwiftUI
 
 @MainActor @Observable
@@ -177,7 +178,7 @@ struct PluginIcon: View {
             if let icon, !icon.isEmpty, icon.count <= 3 {
                 Text(verbatim: icon).font(.system(size: 23))
             } else {
-                Image(systemName: "puzzlepiece.extension.fill").font(.system(size: 18)).foregroundStyle(Color.jade)
+                NoctuaIcon(name: .puzzle, size: 19, strokeWidth: 1.7, color: Color.jade)
             }
         }.frame(width: 40, height: 40).background(Color.jade.opacity(0.09), in: RoundedRectangle(cornerRadius: 11))
     }
@@ -191,7 +192,7 @@ struct PluginManager: View {
     @State private var uninstall: InstalledPlugin?
     @State private var status = ""
     @State private var busy = false
-    private var card: Color { scheme == .dark ? Color(hex: 0x28292C) : .white }
+    private var card: Color { NoctuaTheme.surface(scheme) }
 
     var body: some View {
         ScrollView {
@@ -201,8 +202,12 @@ struct PluginManager: View {
                     Text("\(store.installed.count)").foregroundStyle(.secondary)
                     Spacer()
                     if busy { ProgressView().controlSize(.small) }
-                    Button("刷新", systemImage: "arrow.clockwise") { run { try await store.refresh() } }
-                        .buttonStyle(.plain).labelStyle(.iconOnly).help("刷新插件")
+                    Button {
+                        run { try await store.refresh() }
+                    } label: {
+                        NoctuaIcon(name: .rotateCw, size: 15, color: .secondary, label: "刷新")
+                    }
+                    .buttonStyle(.plain).help("刷新插件")
                 }
                 if store.installed.isEmpty { Text("还没有安装插件").foregroundStyle(.secondary).padding(.vertical, 8) }
                 ForEach(store.installed) { item in
@@ -238,7 +243,7 @@ struct PluginManager: View {
                 Text("插件市场").font(.title3.bold()).padding(.top, 4)
                 VStack(spacing: 14) {
                     HStack(spacing: 10) {
-                        Image(systemName: "globe").foregroundStyle(.secondary)
+                        NoctuaIcon(name: .globe, size: 15, color: .secondary)
                         TextField(
                             store.marketSource.isEmpty
                                 ? "市场索引地址或路径" : "已载入 · " + (store.marketSource as NSString).lastPathComponent,
@@ -247,8 +252,12 @@ struct PluginManager: View {
                         .textFieldStyle(.plain).onSubmit(load)
                         #if os(macOS)
                             if store.canChooseFiles {
-                                Button("选择索引", systemImage: "folder") { choose(folder: false) }.labelStyle(.iconOnly)
-                                    .buttonStyle(.plain)
+                                Button {
+                                    choose(folder: false)
+                                } label: {
+                                    NoctuaIcon(name: .folder, size: 15, color: .secondary, label: "选择索引")
+                                }
+                                .buttonStyle(.plain)
                             }
                         #endif
                         Button(store.marketSource.isEmpty ? "载入" : "重新载入", action: load).disabled(
@@ -260,7 +269,10 @@ struct PluginManager: View {
                             identity(entry.name, entry.version, entry.icon, entry.capabilities)
                             Spacer()
                             if store.installed.contains(where: { $0.id == entry.id }) {
-                                Label("已安装", systemImage: "checkmark.circle.fill").foregroundStyle(.secondary)
+                                HStack(spacing: 5) {
+                                    NoctuaIcon(name: .circleCheck, size: 14, color: .secondary)
+                                    Text("已安装")
+                                }.foregroundStyle(.secondary)
                             } else {
                                 Button("安装") { run { try await store.install(entry) } }
                             }
@@ -273,7 +285,7 @@ struct PluginManager: View {
                 }.padding(17).background(card, in: RoundedRectangle(cornerRadius: 16))
                 Text("本地安装").font(.title3.bold()).padding(.top, 4)
                 HStack(spacing: 10) {
-                    Image(systemName: "folder").foregroundStyle(.secondary)
+                    NoctuaIcon(name: .folder, size: 15, color: .secondary)
                     TextField("服务器上的插件目录或压缩包路径", text: $local).textFieldStyle(.plain)
                     #if os(macOS)
                         if store.canChooseFiles { Button("选择目录…") { choose(folder: true) } }
@@ -289,7 +301,7 @@ struct PluginManager: View {
                 if !status.isEmpty { Text(status).foregroundStyle(.red).font(.callout) }
             }.padding(.horizontal, 24).padding(.vertical, 12).disabled(busy || store.api == nil)
         }
-        .background(Color(hex: scheme == .dark ? 0x1C1C1E : 0xF4F5F7))
+        .background(NoctuaTheme.canvas(scheme))
         .task { do { try await store.refresh() } catch { status = error.localizedDescription } }
         .sheet(item: $store.managing) { plugin in
             if let api = store.api { PluginSheet(plugin: plugin, api: api) }
@@ -320,8 +332,8 @@ struct PluginManager: View {
                     "export_knowledge": "导出", "deliver_book": "推送",
                 ]
                 Text(capabilities.map { names[$0] ?? $0 }.joined(separator: " · ")).font(.caption)
-                    .foregroundStyle(scheme == .dark ? Color.mint : .jade).padding(.horizontal, 9).padding(.vertical, 3)
-                    .background(Color.jade.opacity(0.09), in: Capsule())
+                    .foregroundStyle(Color.jadeInk).padding(.horizontal, 9).padding(.vertical, 3)
+                    .background(Color.jade.opacity(0.12), in: Capsule())
             }
         }
     }

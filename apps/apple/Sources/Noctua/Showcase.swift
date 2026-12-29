@@ -80,6 +80,9 @@
             guard let target = content.windows.first(where: { $0.windowID == window.windowNumber }) else {
                 throw ServiceError("No app window")
             }
+            if target.frame.width < window.frame.width * 0.8 {
+                return try await backingImage(window)
+            }
             let filter = SCContentFilter(desktopIndependentWindow: target)
             let config = SCStreamConfiguration()
             config.width = Int(target.frame.width * window.backingScaleFactor)
@@ -112,12 +115,18 @@
                     let api = library.api
                 else { throw ServiceError(library.message ?? "Missing main window or library") }
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let forceDark = ProcessInfo.processInfo.environment["NOCTUA_CAPTURE_DARK"] == "1"
+                if forceDark {
+                    NSApp.appearance = NSAppearance(named: .darkAqua)
+                    window.appearance = NSAppearance(named: .darkAqua)
+                }
                 window.setContentSize(NSSize(width: 1280, height: 820))
                 window.center()
                 window.makeKeyAndOrderFront(nil)
                 NSApp.activate(ignoringOtherApps: true)
                 var stream = true
                 func shot(_ name: String, in extra: URL? = nil) async throws {
+                    window.makeKeyAndOrderFront(nil)
                     try await Task.sleep(for: .milliseconds(830))
                     let file = (extra ?? folder).appending(path: name + ".png")
                     let image: CGImage
@@ -155,7 +164,20 @@
                     percent: 100 / 6)
                 _ = try await api.save(resume, book: book.id)
                 try await library.refresh()
+                library.selectedBookID = book.id
+                library.showInspector = true
                 try await shot("01-apple-reading-now")
+                if let extra = ProcessInfo.processInfo.environment["NOCTUA_CAPTURE_EXTRAS"] {
+                    let path = URL(filePath: extra)
+                    try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
+                    library.space = .library
+                    library.layout = .list
+                    try await shot("library-list", in: path)
+                    library.space = .studio
+                    try await shot("studio", in: path)
+                    library.layout = .grid
+                    library.space = .now
+                }
                 // Start a new pass through the sample, independent of the shelf's resume location.
                 _ = try await api.save(
                     Position(locator: Locator(chapterIndex: 0, charOffset: 0), percent: 0), book: book.id)
@@ -174,7 +196,8 @@
                 try await shot("04-apple-reader-dual-dark")
                 r.paper = .sage
                 try await shot("05-apple-reader-sage-mist")
-                r.paper = .white
+                let darkMode = ProcessInfo.processInfo.environment["NOCTUA_CAPTURE_DARK"] == "1"
+                r.paper = darkMode ? .night : .white
                 r.openPanel(.toc)
                 try await shot("06-apple-reader-toc-popover")
                 r.panel = nil

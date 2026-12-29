@@ -2,17 +2,23 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum Space: Hashable {
-    case now, library, thoughts, sources
+    case now, library, thoughts, sources, studio
     case shelf(String)
     func title(_ shelves: [Shelf]) -> String {
         switch self {
-        case .now: "最近在读"
-        case .library: "全部藏书"
-        case .thoughts: "思绪"
-        case .sources: "书源"
+        case .now: "正在读"
+        case .library: "全部图书"
+        case .thoughts: "思绪与笔记"
+        case .sources: "插件书源"
+        case .studio: "工作台"
         case .shelf(let id): shelves.first { $0.id == id }?.name ?? "书架"
         }
     }
+}
+
+enum LibraryLayout: String, CaseIterable {
+    case grid = "网格"
+    case list = "列表"
 }
 
 @MainActor @Observable
@@ -31,6 +37,9 @@ final class Library {
     var importing = false
     var query = ""
     var sort = "更新"
+    var layout: LibraryLayout = .grid
+    var selectedBookID: String?
+    var showInspector = true
     var settings = ServerSettings()
     let plugins = Plugins()
     var studio = false
@@ -59,6 +68,13 @@ final class Library {
         books.sorted {
             ($0.progress?.updatedAt ?? 0, $0.updatedAt) > ($1.progress?.updatedAt ?? 0, $1.updatedAt)
         }.first
+    }
+    var selectedBook: Book? {
+        if let id = selectedBookID, let match = books.first(where: { $0.id == id }) { return match }
+        return active
+    }
+    func notes(for bookID: String) -> [Annotation] {
+        notes.filter { $0.bookId == bookID && $0.kind != "bookmark" }
     }
     func filtered(matching matches: Set<String>) -> [Book] {
         var results = books
@@ -214,6 +230,30 @@ final class Library {
         perform {
             let data = try await api.request("api/v1/thoughts/export", query: ["format": format])
             try await saveFile(data, "Noctua.\(format)")
+        }
+    }
+
+    func convertBook(_ book: Book) async throws {
+        guard let api else { return }
+        _ = try await api.request("api/v1/books/\(book.id)/convert", "POST")
+        try await refresh()
+    }
+
+    func deleteBook(_ book: Book) {
+        guard let api else { return }
+        perform { [self] in
+            _ = try await api.request("api/v1/books/\(book.id)", "DELETE")
+            if selectedBookID == book.id { selectedBookID = nil }
+            try await refresh()
+        }
+    }
+
+    func deleteAnnotation(_ note: Annotation) {
+        guard let api else { return }
+        perform { [self] in
+            _ = try await api.request("api/v1/annotations/\(note.id)", "DELETE")
+            notes.removeAll { $0.id == note.id }
+            try await refresh()
         }
     }
 }

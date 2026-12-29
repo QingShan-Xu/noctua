@@ -1,3 +1,4 @@
+import KubaiIcons
 import SwiftUI
 import WebKit
 
@@ -23,14 +24,24 @@ struct PluginSheet: View {
                 Text(plugin.manifest.name).font(.headline).lineLimit(1)
                 Text("v" + plugin.manifest.version).font(.callout).foregroundStyle(.secondary)
                 Spacer()
-                Button("关闭", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
-                    .buttonStyle(.plain).foregroundStyle(scheme == .dark ? Color.white : .black.opacity(0.68))
-                    .frame(width: 30, height: 30).glass(Circle()).keyboardShortcut(.cancelAction)
+                Button {
+                    dismiss()
+                } label: {
+                    NoctuaIcon(
+                        name: .x, size: 14, strokeWidth: 1.9,
+                        color: scheme == .dark ? Color.white : .black.opacity(0.68), label: "关闭")
+                }
+                .buttonStyle(.plain)
+                .frame(width: 30, height: 30).glass(Circle()).keyboardShortcut(.cancelAction)
             }.padding(.horizontal, 20).frame(height: 58)
             Divider()
             if let error {
                 ContentUnavailableView {
-                    Label("无法打开插件", systemImage: "exclamationmark.triangle")
+                    Label {
+                        Text("无法打开插件")
+                    } icon: {
+                        NoctuaIcon(name: .triangleAlert, size: 26, strokeWidth: 1.5, color: .secondary)
+                    }
                 } description: {
                     Text(error)
                 } actions: {

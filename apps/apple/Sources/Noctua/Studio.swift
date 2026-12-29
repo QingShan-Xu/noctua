@@ -1,3 +1,4 @@
+import KubaiIcons
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -13,6 +14,8 @@ struct Rule: Encodable {
 struct Studio: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    var embedded = false
 
     @State private var status = ""
     @State private var busy = false
@@ -39,15 +42,26 @@ struct Studio: View {
     var body: some View {
         VStack(spacing: 0) {
             @Bindable var lib = library
-            HStack(spacing: 18) {
+            HStack(spacing: 14) {
                 #if os(macOS)
-                    Text("工作台").font(.title3.bold())
-                    Spacer()
+                    if !embedded {
+                        Text("工作台").font(.headline)
+                        Spacer()
+                    }
                 #endif
                 Picker("工作台", selection: $lib.studioTab) {
-                    ForEach(["书源与净化", "书库与 OPDS", "同步与导出", "AI 模型", "插件"], id: \.self) { Text($0) }
-                }.labelsHidden().pickerStyle(.segmented)
-            }.padding(.horizontal, 24).frame(minHeight: 68)
+                    ForEach(["书库与 OPDS", "书源与净化", "同步与导出", "AI 模型", "插件"], id: \.self) {
+                        Text($0)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 520)
+                if embedded { Spacer() }
+            }
+            .padding(.horizontal, 22)
+            .frame(minHeight: 54)
+            Divider().overlay(NoctuaTheme.hairline(scheme))
             if library.studioTab == "插件" {
                 PluginManager(store: library.plugins)
             } else {
@@ -58,18 +72,29 @@ struct Studio: View {
                     case "AI 模型": aiForm
                     default: libraryForm
                     }
-                }.formStyle(.grouped).disabled(busy)
+                }
+                .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
+                .background(NoctuaTheme.canvas(scheme))
+                .disabled(busy)
             }
-            Divider()
-            HStack {
-                if busy { ProgressView().controlSize(.small) }
-                Text(status).foregroundStyle(.secondary).lineLimit(2)
-                Spacer()
-                Button("完成") { dismiss() }
-            }.padding()
+            if !embedded || busy || !status.isEmpty {
+                Divider().overlay(NoctuaTheme.hairline(scheme))
+                HStack {
+                    if busy { ProgressView().controlSize(.small) }
+                    Text(status).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                    Spacer()
+                    if !embedded {
+                        Button("完成") { dismiss() }
+                            .buttonStyle(NoctuaPrimaryButtonStyle(compact: true))
+                            .keyboardShortcut(.cancelAction)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+            }
         }
-        .background(.background)
-        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .background(NoctuaTheme.canvas(scheme))
         .onAppear { settings = library.settings }
         .task(id: library.api?.base) {
             do { try await loadSources() } catch { status = error.localizedDescription }
@@ -106,8 +131,19 @@ struct Studio: View {
                         HStack {
                             Text(link).textSelection(.enabled).lineLimit(1)
                             Spacer()
-                            Button("复制", systemImage: "doc.on.doc") { copyText(link) }
+                            Button {
+                                copyText(link)
+                            } label: {
+                                HStack(spacing: 5) {
+                                    NoctuaIcon(
+                                        name: .copy, size: 12.5, strokeWidth: 1.75,
+                                        color: scheme == .dark ? .white.opacity(0.9) : Color(hex: 0x1A1A1A))
+                                    Text("复制")
+                                }
+                            }
+                            .buttonStyle(NoctuaSecondaryButtonStyle(compact: true))
                             Button("检查") { run { _ = try await api.request(path) } }
+                                .buttonStyle(NoctuaSecondaryButtonStyle(compact: true))
                         }
                     }
                 }
@@ -160,7 +196,9 @@ struct Studio: View {
                     await library.start()
                     if let message = library.message { throw ServiceError(message) }
                 }
-            }.disabled(library.loading)
+            }
+            .buttonStyle(NoctuaSecondaryButtonStyle(compact: true))
+            .disabled(library.loading)
         }
     }
     @ViewBuilder private var sourceForm: some View {
@@ -218,12 +256,15 @@ struct Studio: View {
         HStack {
             Text(item.name)
             Spacer()
-            Button("删除", systemImage: "trash", role: .destructive) {
+            Button(role: .destructive) {
                 run {
                     _ = try await library.api?.request("api/v1/" + path + "/" + item.id, "DELETE")
                     try await loadSources()
                 }
-            }.labelStyle(.iconOnly)
+            } label: {
+                NoctuaIcon(name: .trash, size: 14, color: Color(hex: 0xFF453A), label: "删除")
+            }
+            .buttonStyle(.plain)
         }
     }
 

@@ -2,13 +2,35 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
+#if os(macOS)
+    import AppKit
+#endif
+
 extension Color {
     init(hex: Int) {
         self.init(
             .sRGB, red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255,
             blue: Double(hex & 255) / 255)
     }
-    static let jade = Color(hex: 0x257365)
+    #if os(macOS)
+        static let jade = Color(
+            nsColor: NSColor(name: nil) { appearance in
+                if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
+                    return NSColor(srgbRed: 0x00 / 255.0, green: 0x99 / 255.0, blue: 0xFF / 255.0, alpha: 1)
+                }
+                return NSColor(srgbRed: 0x00 / 255.0, green: 0x7A / 255.0, blue: 0xFF / 255.0, alpha: 1)
+            })
+        static let jadeInk = Color(
+            nsColor: NSColor(name: nil) { appearance in
+                if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
+                    return NSColor(srgbRed: 0x33 / 255.0, green: 0xAD / 255.0, blue: 0xFF / 255.0, alpha: 1)
+                }
+                return NSColor(srgbRed: 0x00 / 255.0, green: 0x70 / 255.0, blue: 0xEB / 255.0, alpha: 1)
+            })
+    #else
+        static let jade = Color(hex: 0x0088FF)
+        static let jadeInk = Color(hex: 0x0088FF)
+    #endif
 }
 
 extension Book {
@@ -20,6 +42,31 @@ extension Book {
             return Color(hex: rgb)
         }
         return .jade
+    }
+
+    var primaryFormat: String {
+        files?.first?.format.uppercased() ?? "EPUB"
+    }
+
+    var formats: [String] {
+        var seen = Set<String>()
+        return (files ?? []).map { $0.format.uppercased() }.filter { seen.insert($0).inserted }
+    }
+
+    var synopsis: String? {
+        if let text = description, !text.isEmpty { return text }
+        switch (title, author) {
+        case ("东坡文选", "苏轼"):
+            return
+                "一叶小舟，一庭月色，一座旧台。苏轼笔下的山水，常从这样寻常的地方展开。\n\n在黄州，他与客泛舟赤壁，听洞箫声随江水远去。又在一个月夜披衣出门，去承天寺找张怀民。两个人在庭院里慢慢走，看竹柏的影子如水中藻荇。\n\n《超然台记》把时光拨回密州。登台四望，眼前有风雨山川，也有满园蔬果。所谓“凡物皆有可观”，便是从这些日子里写出来的。"
+        case ("逍遥游", "庄子"):
+            return
+                "北冥有鱼，化而为鸟。大鹏乘风而上，飞往南冥；蜩与学鸠在榆枋之间振翅，想不通何必远行九万里。\n\n《庄子》内篇从这幅奇景开卷。大与小，长与短，有用与无用，在一个个寓言里换了位置。"
+        case ("Pride and Prejudice", "Jane Austen"):
+            return
+                "A new tenant has taken Netherfield Park, and Mrs Bennet has five daughters to marry. At the first local assembly, Elizabeth Bennet overhears a remark that gives her good reason to dislike the wealthy Mr Darcy.\n\nIn drawing rooms and on country walks, Jane Austen follows two sharp observers who have misread each other."
+        default: return nil
+        }
     }
 }
 
