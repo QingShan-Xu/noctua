@@ -33,18 +33,26 @@ struct NoctuaApp: App {
     var body: some Scene {
         #if os(macOS)
             Window("Noctua", id: "main") {
-                RootView().environment(library).frame(minWidth: 830, minHeight: 610)
+                RootView().environment(library).frame(minWidth: 860, minHeight: 600)
                     .onAppear { delegate.library = library }
             }
-            .defaultSize(width: 1280, height: 820)
-            .windowStyle(.hiddenTitleBar)
+            .defaultSize(width: 1320, height: 840)
+            .windowToolbarStyle(.unified)
             .commands {
                 CommandGroup(after: .newItem) {
                     Button("导入图书…") { library.importing = true }.keyboardShortcut("o")
                     Button("搜索与命令…") { library.palette.toggle() }.keyboardShortcut("k")
                 }
+                CommandGroup(after: .sidebar) {
+                    Button(library.showInspector ? "隐藏图书详情" : "显示图书详情") {
+                        library.showInspector.toggle()
+                    }.keyboardShortcut("i", modifiers: [.command, .option])
+                    Divider()
+                    Button("网格视图") { library.layout = .grid }.keyboardShortcut("1")
+                    Button("列表视图") { library.layout = .list }.keyboardShortcut("2")
+                }
             }
-            Settings { Studio().environment(library).frame(width: 740, height: 655) }
+            Settings { Studio(embedded: false).environment(library).frame(width: 780, height: 640) }
         #else
             WindowGroup { RootView().environment(library) }
         #endif
@@ -73,6 +81,22 @@ struct RootView: View {
             }
         }
         .tint(.jade)
+        .preferredColorScheme(
+            library.reader.map { $0.paper.dark ? .dark : .light }
+                ?? (ProcessInfo.processInfo.environment["NOCTUA_CAPTURE_DARK"] == "1" ? .dark : nil)
+        )
+        #if os(macOS)
+            .onChange(of: library.reader == nil) { _, closed in
+                if closed {
+                    let forceDark = ProcessInfo.processInfo.environment["NOCTUA_CAPTURE_DARK"] == "1"
+                    DispatchQueue.main.async {
+                        for window in NSApp.windows {
+                            window.appearance = forceDark ? NSAppearance(named: .darkAqua) : nil
+                        }
+                    }
+                }
+            }
+        #endif
         .transaction { if library.capture != nil { $0.disablesAnimations = true } }
         .overlay {
             if targeted {
@@ -109,9 +133,9 @@ struct RootView: View {
         }
         .sheet(isPresented: $lib.studio) {
             #if os(macOS)
-                Studio().frame(width: 740, height: 655)
+                Studio(embedded: false).frame(width: 780, height: 640)
             #else
-                Studio()
+                Studio(embedded: false)
             #endif
         }
         .task {

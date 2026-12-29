@@ -1,4 +1,5 @@
 import Foundation
+import KubaiIcons
 
 struct ServiceError: LocalizedError {
     let message: String
@@ -66,6 +67,15 @@ struct Hit: Decodable, Identifiable {
         case "ai_ask": "sparkles"
         case "command": "command"
         default: "book.closed"
+        }
+    }
+    var kubaiIcon: KubaiLineName {
+        switch kind {
+        case "annotation": .quote
+        case "passage": .alignLeft
+        case "ai_ask": .sparkles
+        case "command": .command
+        default: .bookOpen
         }
     }
 }

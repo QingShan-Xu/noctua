@@ -1,3 +1,4 @@
+import KubaiIcons
 import SwiftUI
 
 struct ReaderView: View {
@@ -117,14 +118,21 @@ struct SpeechPlayer: View {
             VStack {
                 Spacer()
                 HStack(spacing: 18) {
-                    Image(systemName: "waveform").symbolEffect(.variableColor, isActive: !reader.paused)
+                    NoctuaIcon(name: .audioLines, size: 16, strokeWidth: 1.8, color: .primary, isActive: !reader.paused)
                     Text(reader.chapterName).lineLimit(1)
-                    Button(
-                        reader.paused ? "继续" : "暂停",
-                        systemImage: reader.paused ? "play.fill" : "pause.fill"
-                    ) { reader.pause() }
-                    Button("停止", systemImage: "stop.fill") { reader.stopSpeaking() }
-                }.labelStyle(.iconOnly).buttonStyle(.plain).padding(.horizontal, 22).frame(height: 46)
+                    Button {
+                        reader.pause()
+                    } label: {
+                        NoctuaIcon(
+                            name: reader.paused ? .play : .pause, size: 15, variant: .fill,
+                            color: .primary, label: reader.paused ? "继续" : "暂停")
+                    }
+                    Button {
+                        reader.stopSpeaking()
+                    } label: {
+                        NoctuaIcon(name: .stop, size: 14.5, variant: .fill, color: .primary, label: "停止")
+                    }
+                }.buttonStyle(.plain).padding(.horizontal, 22).frame(height: 46)
                     .glass(Capsule()).padding(.bottom, bottom)
                     .task {
                         while reader.speaking && !Task.isCancelled {
@@ -160,15 +168,19 @@ struct SpeechPlayer: View {
                         } label: {
                             HStack(spacing: 14) {
                                 Text(reader.book.progress == nil ? "开始阅读" : "继续阅读")
-                                Image(systemName: "arrow.right")
+                                NoctuaIcon(name: .arrowRight, size: 16, color: .white)
                             }.padding(.horizontal, 16)
                         }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
                             .padding(.top, 17)
                     }.foregroundStyle(reader.paper.ink).padding(.horizontal, 45)
                 }
                 .overlay(alignment: .topLeading) {
-                    Button("返回", systemImage: "chevron.left") { Task { await reader.library.close() } }
-                        .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(reader.paper.ink).frame(
+                    Button {
+                        Task { await reader.library.close() }
+                    } label: {
+                        NoctuaIcon(name: .chevronLeft, size: 16, color: reader.paper.ink, label: "返回")
+                    }
+                        .buttonStyle(.plain).frame(
                             width: 38, height: 38
                         ).glass(Circle()).padding(23)
                 }
@@ -194,7 +206,14 @@ struct ScrollingProse: View {
                     ).id(i)
                 }
                 if reader.chapter + 1 < reader.toc.count {
-                    Button("下一章", systemImage: "arrow.right") { reader.turn(1) }.padding(30)
+                    Button {
+                        reader.turn(1)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text("下一章")
+                            NoctuaIcon(name: .arrowRight, size: 14, color: reader.paper.ink)
+                        }
+                    }.padding(30)
                 }
             }.scrollTargetLayout()
         }
@@ -302,13 +321,23 @@ struct Prose: View {
                 ZStack {
                     VStack(spacing: 0) {
                         HStack(spacing: 18) {
-                            Button("返回", systemImage: "chevron.left") { Task { await reader.library.close() } }
+                            Button {
+                                Task { await reader.library.close() }
+                            } label: {
+                                NoctuaIcon(name: .chevronLeft, size: 16, color: reader.paper.ink, label: "返回")
+                            }
                             Divider().frame(height: 18)
                             Text(reader.chapterName).font(.headline).lineLimit(1)
-                            Button("书签", systemImage: reader.bookmark == nil ? "bookmark" : "bookmark.fill") {
+                            Button {
                                 reader.toggleBookmark()
+                            } label: {
+                                NoctuaIcon(
+                                    name: .bookmark, size: 16,
+                                    variant: reader.bookmark == nil ? .outline : .fill,
+                                    color: reader.bookmark == nil ? reader.paper.ink : Color.jade,
+                                    label: "书签")
                             }
-                        }.foregroundStyle(reader.paper.ink).labelStyle(.iconOnly).padding(.horizontal, 21)
+                        }.foregroundStyle(reader.paper.ink).padding(.horizontal, 21)
                             .frame(height: 46)
                             .glass(Capsule())
                         Spacer()

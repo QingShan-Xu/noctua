@@ -1,3 +1,4 @@
+import KubaiIcons
 import SwiftUI
 
 #if os(macOS)
@@ -42,7 +43,7 @@ struct SelectionMenu: View {
                             } label: {
                                 ZStack {
                                     if mode == .multiply {
-                                        Image(systemName: "highlighter").font(.system(size: 17))
+                                        NoctuaIcon(name: .highlighter, size: 16.5, color: .white)
                                     } else {
                                         Text("A").font(.system(size: 16, design: .serif)).offset(y: -3)
                                         if mode == .wave {
@@ -226,11 +227,16 @@ struct QuoteSheet: View {
                 }
                 Spacer()
                 Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("保存图片", systemImage: "square.and.arrow.down") {
+                Button {
                     Task {
                         do { try await saveFile(png(card, scale: 2), "Noctua.png") } catch {
                             self.error = error.localizedDescription
                         }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        NoctuaIcon(name: .download, size: 14, color: .white)
+                        Text("保存图片")
                     }
                 }.buttonStyle(.borderedProminent)
             }.frame(width: 416).padding(.bottom, 24)
@@ -242,46 +248,84 @@ struct QuoteSheet: View {
 
 struct Thoughts: View {
     @Environment(Library.self) private var library
+    @Environment(\.colorScheme) private var scheme
     @State private var quote: Annotation?
+    @State private var bookFilter: String?
+    @State private var colorFilter: Highlight?
+    @State private var onlyWithNotes = false
+
+    private var allHighlights: [Annotation] {
+        library.notes.filter { $0.kind != "bookmark" }
+    }
+
+    private var booksWithNotes: [Book] {
+        let ids = Set(allHighlights.map(\.bookId))
+        return library.books.filter { ids.contains($0.id) }
+    }
+
     var filtered: [Annotation] {
-        library.notes.filter { n in
-            library.query.isEmpty
+        allHighlights.filter { n in
+            if let bookFilter, n.bookId != bookFilter { return false }
+            if let colorFilter, (Highlight(rawValue: n.styleColor ?? "") ?? .amber) != colorFilter {
+                return false
+            }
+            if onlyWithNotes && (n.noteMarkdown?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) {
+                return false
+            }
+            return library.query.isEmpty
                 || [n.bookTitle, n.selectedText, n.noteMarkdown].compactMap { $0 }.joined()
                     .localizedCaseInsensitiveContains(library.query)
         }
     }
+
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 26) {
-                ForEach(filtered) { note in
-                    if let book = library.books.first(where: { $0.id == note.bookId }) {
-                        HStack(alignment: .top, spacing: 24) {
-                            Cover(book: book, width: 67)
-                            VStack(alignment: .leading, spacing: 13) {
-                                Text(book.title).foregroundStyle(.secondary)
-                                Text(note.selectedText ?? "").font(.custom("STSongti-SC-Regular", size: 20))
-                                    .lineSpacing(7).lineLimit(5)
-                                    .padding(.leading, 13).overlay(alignment: .leading) {
-                                        Capsule().fill((Highlight(rawValue: note.styleColor ?? "") ?? .amber).color)
-                                            .frame(width: 3)
-                                    }
-                                if let thought = note.noteMarkdown { Text(thought).lineSpacing(4) }
-                            }
-                            Spacer()
-                            Button("书摘", systemImage: "square.and.arrow.up") { quote = note }.buttonStyle(.plain)
-                                .labelStyle(.iconOnly)
-                        }.contentShape(Rectangle()).onTapGesture {
-                            library.perform { try await library.open(book, at: note.locator) }
+        VStack(spacing: 0) {
+            #if os(macOS)
+                filterBar
+                Divider()
+            #endif
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(filtered) { note in
+                        if let book = library.books.first(where: { $0.id == note.bookId }) {
+                            ThoughtEntryCard(
+                                note: note,
+                                book: book,
+                                onOpen: { library.perform { try await library.open(book, at: note.locator) } },
+                                onQuote: { quote = note },
+                                onDelete: { library.deleteAnnotation(note) }
+                            )
                         }
-                        Divider()
                     }
                 }
-            }.padding(44).frame(maxWidth: 920)
-        }
-        .overlay {
-            if filtered.isEmpty {
-                ContentUnavailableView(
-                    "还没有思绪", systemImage: "quote.opening", description: Text("在书页上划线，或写下你的想法。"))
+                .padding(.horizontal, 26)
+                .padding(.vertical, 20)
+                .frame(maxWidth: 920)
+                .frame(maxWidth: .infinity)
+            }
+            .overlay {
+                if filtered.isEmpty {
+                    ContentUnavailableView {
+                        Label {
+                            Text(allHighlights.isEmpty ? "还没有思绪" : "没有符合筛选条件的笔记")
+                        } icon: {
+                            NoctuaIcon(name: .quote, size: 26, strokeWidth: 1.5, color: .secondary)
+                        }
+                    } description: {
+                        Text(allHighlights.isEmpty ? "在书页上划线或写想法后，会自动汇集在这里。" : "尝试切换筛选条件或清除搜索关键词。")
+                    } actions: {
+                        if !allHighlights.isEmpty {
+                            Button("重置筛选") {
+                                bookFilter = nil
+                                colorFilter = nil
+                                onlyWithNotes = false
+                                library.query = ""
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
             }
         }
         .sheet(item: $quote) { entry in
@@ -289,5 +333,169 @@ struct Thoughts: View {
                 QuoteSheet(quote: entry.selectedText ?? "", book: book)
             }
         }
+    }
+
+    #if os(macOS)
+        private var filterBar: some View {
+            HStack(spacing: 12) {
+                HStack(spacing: 6) {
+                    NoctuaIcon(name: .library, size: 13.5, strokeWidth: 1.7, color: .secondary)
+                    Menu {
+                        Button("全部图书") { bookFilter = nil }
+                        if !booksWithNotes.isEmpty {
+                            Divider()
+                            ForEach(booksWithNotes) { book in
+                                Button(book.title) { bookFilter = book.id }
+                            }
+                        }
+                    } label: {
+                        Text(bookFilter.flatMap { id in library.books.first { $0.id == id }?.title } ?? "全部图书")
+                            .font(.callout)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 28)
+                .background(NoctuaTheme.surface(scheme), in: RoundedRectangle(cornerRadius: 7))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7)
+                        .strokeBorder(NoctuaTheme.hairline(scheme), lineWidth: 0.75)
+                )
+
+                Divider().frame(height: 14)
+
+                HStack(spacing: 6) {
+                    Button {
+                        colorFilter = nil
+                    } label: {
+                        Text("全部")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(colorFilter == nil ? Color.white : .secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(
+                                colorFilter == nil ? Color.jade : Color.primary.opacity(0.06),
+                                in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    ForEach(Highlight.allCases, id: \.self) { color in
+                        Button {
+                            colorFilter = colorFilter == color ? nil : color
+                        } label: {
+                            Circle()
+                                .fill(color.color)
+                                .frame(width: 14, height: 14)
+                                .padding(2.5)
+                                .overlay(
+                                    Circle().stroke(
+                                        colorFilter == color ? Color.primary.opacity(0.65) : .clear,
+                                        lineWidth: 1.5))
+                        }
+                        .buttonStyle(.plain)
+                        .help(color.label)
+                    }
+                }
+
+                Divider().frame(height: 14)
+
+                Toggle("仅看有想法", isOn: $onlyWithNotes)
+                    .toggleStyle(.checkbox)
+                    .font(.callout)
+
+                Spacer()
+
+                Text("共 \(filtered.count) 条")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 26)
+            .padding(.vertical, 10)
+            .background(NoctuaTheme.sidebar(scheme))
+        }
+    #endif
+}
+
+private struct ThoughtEntryCard: View {
+    @Environment(\.colorScheme) private var scheme
+    let note: Annotation
+    let book: Book
+    let onOpen: () -> Void
+    let onQuote: () -> Void
+    let onDelete: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 16) {
+            Cover(book: book, width: 46)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(book.title)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text("·")
+                        .foregroundStyle(.tertiary)
+                    Text(book.author)
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                    Spacer()
+                    HStack(spacing: 12) {
+                        Button(action: onOpen) {
+                            HStack(spacing: 4) {
+                                NoctuaIcon(name: .cornerDownRight, size: 12, color: .secondary)
+                                Text("原文")
+                            }
+                        }
+                        Button(action: onQuote) {
+                            HStack(spacing: 4) {
+                                NoctuaIcon(name: .export, size: 12, color: .secondary)
+                                Text("书摘")
+                            }
+                        }
+                        Button(role: .destructive, action: onDelete) {
+                            HStack(spacing: 4) {
+                                NoctuaIcon(name: .trash, size: 12, color: .secondary)
+                                Text("删除")
+                            }
+                        }
+                    }
+                    .font(.caption)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .opacity(hovered ? 1 : 0.45)
+                }
+
+                Text(note.selectedText ?? "")
+                    .font(.custom("STSongti-SC-Regular", size: 17))
+                    .lineSpacing(6)
+                    .lineLimit(5)
+                    .padding(.leading, 11)
+                    .overlay(alignment: .leading) {
+                        Capsule()
+                            .fill((Highlight(rawValue: note.styleColor ?? "") ?? .amber).color)
+                            .frame(width: 3)
+                    }
+
+                if let thought = note.noteMarkdown, !thought.isEmpty {
+                    Text(thought)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineSpacing(4)
+                        .padding(.top, 2)
+                }
+            }
+        }
+        .padding(16)
+        .background(NoctuaTheme.surface(scheme), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(
+                    hovered ? NoctuaTheme.hairlineStrong(scheme) : NoctuaTheme.hairline(scheme),
+                    lineWidth: 0.75)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .onHover { hovered = $0 }
+        .onTapGesture(perform: onOpen)
     }
 }

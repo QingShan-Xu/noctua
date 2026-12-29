@@ -1,175 +1,282 @@
+import KubaiIcons
 import SwiftUI
 
 struct PluginSources: View {
     @Environment(Library.self) private var library
     @Environment(\.colorScheme) private var scheme
     @Bindable var store: Plugins
-    private var card: Color { scheme == .dark ? Color(hex: 0x1E1F22) : .white }
-    private var canvas: Color { scheme == .dark ? Color(hex: 0x161618) : Color(hex: 0xF4F5F7) }
+    private var card: Color { NoctuaTheme.surface(scheme) }
 
     var body: some View {
-        GeometryReader { geo in
-            let narrow = geo.size.width < 680
-            let width = min(1060, geo.size.width - (narrow ? 36 : 120))
-            VStack(spacing: 0) {
-                #if os(macOS)
-                    HStack {
-                        Button("返回", systemImage: "chevron.left") { library.space = .now }
-                            .buttonStyle(.plain).foregroundStyle(.secondary)
-                        Spacer()
-                        DesktopLinks()
-                    }.frame(height: 48)
-                #endif
-                if let plugin = store.selected {
+        Group {
+            if let plugin = store.selected {
+                VStack(spacing: 0) {
                     HStack(spacing: 12) {
                         PluginIcon(icon: plugin.manifest.icon)
                         Menu {
-                            ForEach(store.sources) { plugin in
-                                Button(plugin.manifest.name) { store.select(plugin.id) }
+                            ForEach(store.sources) { item in
+                                Button(item.manifest.name) { store.select(item.id) }
                             }
                         } label: {
-                            HStack {
-                                Text(plugin.manifest.name).font(.system(size: narrow ? 18 : 24, weight: .semibold))
-                                    .lineLimit(1)
-                                Image(systemName: "chevron.down").font(.caption).foregroundStyle(.secondary)
+                            Text(plugin.manifest.name)
+                                .font(.system(size: 16, weight: .semibold))
+                                .lineLimit(1)
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+
+                        HStack(spacing: 8) {
+                            NoctuaIcon(name: .search, size: 14, strokeWidth: 1.75, color: .secondary)
+                            TextField("在此书源中搜索书名或作者…", text: $store.query)
+                                .textFieldStyle(.plain)
+                                .onSubmit(search)
+                            if !store.query.isEmpty {
+                                Button {
+                                    store.query = ""
+                                } label: {
+                                    NoctuaIcon(name: .circleX, size: 14, color: .secondary, label: "清除")
+                                }
+                                .buttonStyle(.plain)
                             }
-                        }.menuStyle(.button).buttonStyle(.plain).fixedSize(horizontal: false, vertical: true)
-                        Spacer()
+                        }
+                        .padding(.horizontal, 12)
+                        .frame(height: 34)
+                        .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 9))
+                        .disabled(!plugin.supports("search"))
+
+                        Button("搜索", action: search)
+                            .buttonStyle(.borderedProminent)
+                            .disabled(
+                                !plugin.supports("search") || store.busy
+                                    || store.query.trimmingCharacters(in: .whitespaces).isEmpty)
+
                         if plugin.hasUi {
-                            Button(narrow ? "打开界面" : "打开插件界面", systemImage: "rectangle.on.rectangle") {
+                            Button {
                                 store.openUI(plugin)
-                            }.buttonStyle(.bordered).buttonBorderShape(.capsule).disabled(store.busy)
+                            } label: {
+                                HStack(spacing: 6) {
+                                    NoctuaIcon(name: .appWindows, size: 14, color: .primary)
+                                    Text("插件界面")
+                                }
+                            }
+                            .buttonStyle(NoctuaSecondaryButtonStyle(compact: true))
+                            .disabled(store.busy)
                         }
-                    }.padding(.vertical, narrow ? 16 : 27)
-                    HStack(spacing: 12) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                        TextField("搜索此书源", text: $store.query).textFieldStyle(.plain).onSubmit(search)
-                        if !store.query.isEmpty {
-                            Button("清除", systemImage: "xmark.circle.fill") { store.query = "" }
-                                .buttonStyle(.plain).labelStyle(.iconOnly).foregroundStyle(.secondary)
-                        }
-                        Button("搜索", action: search).buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                            .controlSize(.large).disabled(
-                                store.busy || store.query.trimmingCharacters(in: .whitespaces).isEmpty)
-                    }.font(.system(size: 17)).padding(.leading, 20).padding(.trailing, 9).frame(height: 54)
-                        .background(card, in: Capsule()).disabled(!plugin.supports("search"))
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 12)
+
                     if plugin.supports("discover") {
                         ScrollView(.horizontal) {
-                            HStack(spacing: 22) {
-                                Button("发现") { discover("") }
+                            HStack(spacing: 8) {
+                                categoryChip("发现", url: "")
                                 ForEach(store.categories, id: \.self) { entry in
-                                    Button(entry.name) { discover(entry.url) }
+                                    categoryChip(entry.name, url: entry.url)
                                 }
-                            }.font(.system(size: 14, weight: .medium)).buttonStyle(.plain)
-                                .foregroundStyle(.secondary).disabled(store.busy).padding(.horizontal, 9)
-                        }.scrollIndicators(.hidden).padding(.top, 20)
+                            }
+                            .padding(.horizontal, 22)
+                            .padding(.bottom, 10)
+                        }
+                        .scrollIndicators(.hidden)
+                        .disabled(store.busy)
                     }
-                    HStack {
-                        if store.busy { ProgressView().controlSize(.small) }
-                        if !store.status.isEmpty {
-                            Text(store.status).foregroundStyle(.secondary)
-                        } else if !store.results.isEmpty {
-                            Text("找到 \(store.results.count) 本书").font(.headline)
+
+                    Divider()
+
+                    if store.busy || !store.status.isEmpty || !store.results.isEmpty {
+                        HStack(spacing: 10) {
+                            if store.busy { ProgressView().controlSize(.small) }
+                            if !store.status.isEmpty {
+                                Text(store.status).font(.callout).foregroundStyle(.secondary)
+                            } else if !store.results.isEmpty {
+                                Text("找到 \(store.results.count) 本书")
+                                    .font(.callout.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if !store.results.isEmpty {
+                                Button {
+                                    page(-1)
+                                } label: {
+                                    NoctuaIcon(name: .chevronLeft, size: 14, color: .secondary, label: "上一页")
+                                }
+                                .disabled(store.page == 1 || store.busy)
+                                Text("第 \(store.page) 页")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                Button {
+                                    page(1)
+                                } label: {
+                                    NoctuaIcon(name: .chevronRight, size: 14, color: .secondary, label: "下一页")
+                                }
+                                .disabled(store.busy)
+                            }
                         }
-                        Spacer()
-                        if !store.results.isEmpty {
-                            Button("上一页", systemImage: "chevron.left") { page(-1) }.disabled(store.page == 1)
-                            Text("\(store.page)").monospacedDigit()
-                            Button("下一页", systemImage: "chevron.right") { page(1) }
-                        }
-                    }.buttonStyle(.plain).labelStyle(.iconOnly).padding(.top, 26).disabled(store.busy)
+                        .buttonStyle(.borderless)
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 8)
+                    }
+
                     ScrollView {
                         LazyVGrid(
-                            columns: Array(
-                                repeating: GridItem(.flexible(), spacing: 20),
-                                count: width < 480 ? 1 : width < 830 ? 2 : 3), spacing: 20
+                            columns: [GridItem(.adaptive(minimum: 250, maximum: 340), spacing: 16)],
+                            spacing: 16
                         ) {
                             ForEach(store.results) { book in
-                                VStack(spacing: 8) {
-                                    SourceCover(book: book, width: narrow ? 78 : 108).padding(.bottom, 14)
-                                    Text(book.title).font(.system(size: 17, weight: .semibold)).lineLimit(2)
-                                        .multilineTextAlignment(.center)
-                                    Text(book.author).foregroundStyle(.secondary).lineLimit(1)
-                                    Text(book.metadata).foregroundStyle(.secondary).font(.callout).lineLimit(2)
-                                        .minimumScaleFactor(0.8)
-                                    HStack(spacing: 22) {
-                                        Button("详情") {
-                                            if plugin.supports("getDetail") {
-                                                run(.detail(book.id))
-                                            } else {
-                                                store.detail = book
-                                            }
-                                        }.buttonStyle(.plain)
-                                        acquireButton(book)
-                                            #if os(macOS)
-                                                .background {
-                                                    if library.capture != nil && book.id == store.results.first?.id {
-                                                        ReviewTarget()
+                                HStack(alignment: .top, spacing: 14) {
+                                    SourceCover(book: book, width: 68)
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text(book.title)
+                                            .font(.system(size: 14.5, weight: .semibold))
+                                            .lineLimit(2)
+                                        Text(book.author)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                        if !book.metadata.isEmpty {
+                                            Text(book.metadata)
+                                                .font(.caption2)
+                                                .foregroundStyle(.tertiary)
+                                                .lineLimit(2)
+                                        }
+                                        Spacer(minLength: 6)
+                                        HStack(spacing: 8) {
+                                            acquireButton(book)
+                                                #if os(macOS)
+                                                    .background {
+                                                        if library.capture != nil && book.id == store.results.first?.id {
+                                                            ReviewTarget()
+                                                        }
                                                     }
+                                                #endif
+                                            Button("详情") {
+                                                if plugin.supports("getDetail") {
+                                                    run(.detail(book.id))
+                                                } else {
+                                                    store.detail = book
                                                 }
-                                            #endif
-                                    }.padding(.top, 12).disabled(store.busy)
-                                }.padding(24).frame(maxWidth: .infinity)
-                                    .background(card, in: RoundedRectangle(cornerRadius: 16))
-                                    .shadow(color: .black.opacity(0.026), radius: 8, y: 4)
-                            }
-                        }.padding(.vertical, 18).padding(.horizontal, 3)
-                    }.id(store.page)
-                        .overlay {
-                            if store.results.isEmpty && store.status.isEmpty && !store.busy {
-                                ContentUnavailableView(
-                                    "探索书源", systemImage: "books.vertical", description: Text("选择分类或输入书名开始查找。"))
+                                            }
+                                            .buttonStyle(.bordered)
+                                            .controlSize(.small)
+                                        }
+                                        .disabled(store.busy)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(14)
+                                .frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
+                                .background(card, in: RoundedRectangle(cornerRadius: 12))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .strokeBorder(NoctuaTheme.hairline(scheme), lineWidth: 0.75)
+                                )
                             }
                         }
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 16)
+                    }
+                    .id(store.page)
+                    .overlay {
+                        if store.results.isEmpty && store.status.isEmpty && !store.busy {
+                            ContentUnavailableView {
+                                Label {
+                                    Text("探索书源")
+                                } icon: {
+                                    NoctuaIcon(name: .globe, size: 26, strokeWidth: 1.5, color: .secondary)
+                                }
+                            } description: {
+                                Text("输入书名搜索，或点按上方分类浏览目录。")
+                            }
+                        }
+                    }
                 }
-            }.frame(width: width).frame(maxWidth: .infinity)
+            } else {
+                ContentUnavailableView {
+                    Label {
+                        Text("暂无已启用的插件书源")
+                    } icon: {
+                        NoctuaIcon(name: .puzzle, size: 26, strokeWidth: 1.5, color: .secondary)
+                    }
+                } description: {
+                    Text("在工作台安装并启用支持内容源能力的插件后，可在此直接检索并一键下载入库。")
+                } actions: {
+                    Button("前往工作台管理插件") {
+                        library.studioTab = "插件"
+                        library.space = .studio
+                    }
+                    .buttonStyle(NoctuaPrimaryButtonStyle())
+                }
+            }
         }
-        .background(canvas.ignoresSafeArea())
         .task(id: store.selected?.id) { await store.loadCategories() }
         .overlay {
             if let book = store.detail {
                 ZStack {
-                    Color.black.opacity(0.2).ignoresSafeArea().onTapGesture { store.detail = nil }
-                    VStack(alignment: .leading, spacing: 18) {
+                    Color.black.opacity(0.22).ignoresSafeArea().onTapGesture { store.detail = nil }
+                    VStack(alignment: .leading, spacing: 16) {
                         HStack {
                             Text("图书详情").font(.headline)
                             Spacer()
-                            Button("关闭", systemImage: "xmark.circle.fill") { store.detail = nil }
-                                .labelStyle(.iconOnly).buttonStyle(.plain).keyboardShortcut(.cancelAction)
+                            Button {
+                                store.detail = nil
+                            } label: {
+                                NoctuaIcon(name: .circleX, size: 16, color: .secondary, label: "关闭")
+                            }
+                            .buttonStyle(.plain)
+                            .keyboardShortcut(.cancelAction)
                         }
-                        HStack(spacing: 20) {
-                            SourceCover(book: book, width: 84)
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text(book.title).font(.title2.bold()).lineLimit(3)
+                        HStack(spacing: 16) {
+                            SourceCover(book: book, width: 78)
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(book.title).font(.title3.bold()).lineLimit(3)
                                 Text(book.author).foregroundStyle(.secondary)
                                 Text(book.metadata).font(.callout).foregroundStyle(.secondary)
                             }
                         }
                         ScrollView {
-                            Text(book.description ?? "暂无简介").lineSpacing(6).frame(
-                                maxWidth: .infinity, alignment: .leading)
+                            Text(book.description ?? "暂无简介")
+                                .lineSpacing(5)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .frame(maxHeight: 180)
                         HStack {
                             Spacer()
                             acquireButton(book)
                         }
-                    }.padding(26).frame(maxWidth: 480).background(card, in: RoundedRectangle(cornerRadius: 22))
-                        .shadow(color: .black.opacity(0.12), radius: 24, y: 8).padding()
+                    }
+                    .padding(22)
+                    .frame(maxWidth: 460)
+                    .background(card, in: RoundedRectangle(cornerRadius: 16))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16)
+                            .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.75)
+                    )
+                    .shadow(color: .black.opacity(0.16), radius: 24, y: 8)
+                    .padding()
                 }
             }
         }
         .sheet(item: $store.ui, onDismiss: { store.uiDismissed(in: library) }) { item in
             if let api = store.api {
-                PluginSheet(plugin: item, api: api, notice: store.notice, onAuth: { store.authenticationChanged() })
+                PluginSheet(
+                    plugin: item, api: api, notice: store.notice,
+                    onAuth: { store.authenticationChanged() })
             }
         }
     }
+
+    private func categoryChip(_ title: String, url: String) -> some View {
+        Button(title) { discover(url) }
+            .buttonStyle(.plain)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 5)
+            .background(.primary.opacity(0.055), in: Capsule())
+    }
+
     private func acquireButton(_ book: SourceBook) -> some View {
-        Button(
-            store.acquired[book.id] == nil ? "下载入库" : "立即阅读",
-            systemImage: store.acquired[book.id] == nil ? "arrow.down.circle" : "book.fill"
-        ) {
+        Button {
             store.detail = nil
             if let local = store.acquired[book.id] {
                 library.perform {
@@ -178,8 +285,18 @@ struct PluginSources: View {
             } else {
                 run(.acquire(book.id))
             }
-        }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+        } label: {
+            HStack(spacing: 5) {
+                NoctuaIcon(
+                    name: store.acquired[book.id] == nil ? .circleArrowDown : .bookOpen,
+                    size: 13.5, strokeWidth: 1.85,
+                    color: scheme == .dark ? Color(hex: 0x0A0A0B) : .white)
+                Text(store.acquired[book.id] == nil ? "下载入库" : "立即阅读")
+            }
+        }
+        .buttonStyle(NoctuaPrimaryButtonStyle(compact: true))
     }
+
     private func search() {
         let text = store.query.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.isEmpty { run(.search(text, 1)) }
