@@ -1,11 +1,15 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
+	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/heartleo/zlib/core/library"
@@ -14,6 +18,8 @@ import (
 	"github.com/heartleo/zlib/core/reader"
 	"github.com/heartleo/zlib/core/source"
 )
+
+const homeSourceMetaTimeout = 2 * time.Second
 
 func (a *App) provider(s model.SourceConfig) (source.Provider, error) {
 	u, err := url.Parse(s.BaseURL)
@@ -63,7 +69,182 @@ func (a *App) DeleteSource(id string) error {
 		return err
 	}
 	a.Sources.Unregister(id)
+	a.events.emit(Event{Type: "source:updated", ID: id})
 	return nil
+}
+
+func (a *App) SetSourceShowOnHome(id string, show bool) (model.SourceConfig, error) {
+	a.sourceMu.Lock()
+	defer a.sourceMu.Unlock()
+	cfg, err := a.Store.GetSource(id)
+	if err != nil {
+		return model.SourceConfig{}, err
+	}
+	cfg.SetShowOnHome(show)
+	if err := a.Store.SaveSource(cfg); err != nil {
+		return model.SourceConfig{}, err
+	}
+	a.events.emit(Event{Type: "source:updated", ID: id})
+	return *cfg, nil
+}
+
+func (a *App) homeSourceDescriptors() []model.HomeSourceInfo {
+	var items []model.HomeSourceInfo
+	if a.Plugins != nil {
+		for _, p := range a.Plugins.List() {
+			if !p.Enabled || !slices.Contains(p.Manifest.Capabilities, model.PluginCapContentSource) {
+				continue
+			}
+			if _, ok := a.Sources.EnabledProvider(p.Manifest.ID); !ok {
+				continue
+			}
+			items = append(items, model.HomeSourceInfo{
+				ID:         p.Manifest.ID,
+				Name:       p.Manifest.Name,
+				Kind:       model.SourceKindPlugin,
+				Enabled:    true,
+				ShowOnHome: p.ShowOnHome,
+				Priority:   0,
+			})
+		}
+	}
+	if configs, err := a.Store.ListSources(); err == nil {
+		for _, cfg := range configs {
+			if !cfg.Enabled {
+				continue
+			}
+			if _, ok := a.Sources.EnabledProvider(cfg.ID); !ok {
+				continue
+			}
+			items = append(items, model.HomeSourceInfo{
+				ID:         cfg.ID,
+				Name:       cfg.Name,
+				Kind:       cfg.Kind,
+				Enabled:    true,
+				ShowOnHome: cfg.ShowOnHome(),
+				Priority:   cfg.Priority,
+			})
+		}
+	}
+	slices.SortFunc(items, func(x, y model.HomeSourceInfo) int {
+		if c := cmp.Compare(y.Priority, x.Priority); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(x.Name, y.Name); c != 0 {
+			return c
+		}
+		return cmp.Compare(x.ID, y.ID)
+	})
+	if items == nil {
+		return []model.HomeSourceInfo{}
+	}
+	return items
+}
+
+// ListHomeSources returns all enabled content sources sorted by Priority desc,
+// Name asc, with Charts and Categories populated under a short per-source timeout.
+func (a *App) ListHomeSources(ctx context.Context) []model.HomeSourceInfo {
+	items := a.homeSourceDescriptors()
+	if len(items) == 0 || ctx.Err() != nil {
+		return items
+	}
+	var wg sync.WaitGroup
+	for i := range items {
+		prov, ok := a.Sources.EnabledProvider(items[i].ID)
+		if !ok {
+			continue
+		}
+		wg.Go(func() {
+			sctx, cancel := context.WithTimeout(ctx, homeSourceMetaTimeout)
+			defer cancel()
+			type meta struct {
+				charts []model.SourceChart
+				cats   []model.SourceCategory
+			}
+			ch := make(chan meta, 1)
+			go func() {
+				var m meta
+				if cp, ok := prov.(source.ChartProvider); ok {
+					if charts, err := cp.Charts(sctx); err == nil && len(charts) > 0 {
+						m.charts = charts
+					}
+				}
+				if cats, err := prov.Categories(sctx); err == nil && len(cats) > 0 {
+					m.cats = cats
+				}
+				ch <- m
+			}()
+			select {
+			case m := <-ch:
+				items[i].Charts = m.charts
+				items[i].Categories = m.cats
+			case <-sctx.Done():
+			}
+		})
+	}
+	wg.Wait()
+	return items
+}
+
+// DiscoverSourceChart queries a specific chart and optional category on a single
+// enabled source, falling back gracefully when the source is not a ChartProvider.
+func (a *App) DiscoverSourceChart(ctx context.Context, sourceID, chartID, category string, page int) ([]model.SourceBook, error) {
+	p, ok := a.Sources.EnabledProvider(sourceID)
+	if !ok {
+		return nil, source.ErrNotFound
+	}
+	page = max(1, page)
+	if cp, ok := p.(source.ChartProvider); ok {
+		return cp.Chart(ctx, chartID, category, page)
+	}
+	if category != "" {
+		return source.DiscoverCategory(ctx, p, category, page)
+	}
+	if chartID != "" {
+		if cats, err := p.Categories(ctx); err == nil {
+			for _, c := range cats {
+				if c.URL == chartID || c.Name == chartID || c.Standard == chartID {
+					return p.Discover(ctx, c.URL, page)
+				}
+			}
+		}
+	}
+	return p.Discover(ctx, "", page)
+}
+
+// DiscoverHomeAggregated queries only enabled sources whose ShowOnHome flag is true.
+func (a *App) DiscoverHomeAggregated(ctx context.Context, category string, page int) (source.AggregateResult, error) {
+	page = max(1, page)
+	if err := ctx.Err(); err != nil {
+		return source.AggregateResult{
+			Category:  category,
+			Page:      page,
+			Merged:    []model.MergedBook{},
+			Swimlanes: []source.SourceSwimlane{},
+		}, err
+	}
+	items := a.homeSourceDescriptors()
+	visibleIDs := make([]string, 0, len(items))
+	for _, item := range items {
+		if item.ShowOnHome {
+			visibleIDs = append(visibleIDs, item.ID)
+		}
+	}
+	res := a.Sources.DiscoverAggregated(ctx, visibleIDs, category, page, source.DefaultPerSourceTimeout)
+	return res, ctx.Err()
+}
+
+// SearchAllSources queries all enabled sources (regardless of ShowOnHome)
+// with per-source timeout isolation and returns deduplicated MergedBooks.
+func (a *App) SearchAllSources(ctx context.Context, query string, page int) ([]model.MergedBook, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	res := a.Sources.SearchMerged(ctx, query, page, source.DefaultPerSourceTimeout)
+	return res.Merged, ctx.Err()
 }
 
 func (a *App) ImportLegado(data []byte) ([]model.SourceConfig, error) {

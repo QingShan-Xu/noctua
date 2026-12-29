@@ -26,6 +26,13 @@ type Provider interface {
 	GetContent(ctx context.Context, href string) (string, error)
 }
 
+// ChartProvider is an optional interface implemented by content sources
+// that expose curated charts or rankings with optional category filtering.
+type ChartProvider interface {
+	Charts(ctx context.Context) ([]model.SourceChart, error)
+	Chart(ctx context.Context, chartID, category string, page int) ([]model.SourceBook, error)
+}
+
 var (
 	ErrAcquisitionOnly = errors.New("source: acquire the publication before reading chapters")
 	ErrNotFound        = errors.New("source: item not found")

@@ -100,6 +100,32 @@ func (m *Manager) Provider(id string) (Provider, bool) {
 	return s.provider, true
 }
 
+// EnabledProvider returns the registered provider for id only if it is enabled.
+func (m *Manager) EnabledProvider(id string) (Provider, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.sources[id]
+	if s == nil || !s.enabled {
+		return nil, false
+	}
+	return s.provider, true
+}
+
+// Providers returns registered providers in stable ID order.
+func (m *Manager) Providers(onlyEnabled bool) []Provider {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]Provider, 0, len(m.sources))
+	for _, s := range m.sources {
+		if onlyEnabled && !s.enabled {
+			continue
+		}
+		out = append(out, s.provider)
+	}
+	slices.SortFunc(out, func(a, b Provider) int { return cmp.Compare(a.ID(), b.ID()) })
+	return out
+}
+
 func parallel(ctx context.Context, n int, work func(int) error) error {
 	errs := make([]error, n)
 	jobs := make(chan int)
@@ -133,15 +159,7 @@ queue:
 // Search returns successful results in stable source order alongside any
 // errors. No provider code runs under the registry lock.
 func (m *Manager) Search(ctx context.Context, q string, page int) ([]model.SourceBook, error) {
-	m.mu.Lock()
-	var providers []Provider
-	for _, s := range m.sources {
-		if s.enabled {
-			providers = append(providers, s.provider)
-		}
-	}
-	m.mu.Unlock()
-	slices.SortFunc(providers, func(a, b Provider) int { return cmp.Compare(a.ID(), b.ID()) })
+	providers := m.Providers(true)
 	results := make([][]model.SourceBook, len(providers))
 	err := parallel(ctx, len(providers), func(i int) error {
 		books, err := providers[i].Search(ctx, q, page)

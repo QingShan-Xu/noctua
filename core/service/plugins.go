@@ -50,6 +50,17 @@ func (a *App) SetPluginEnabled(id string, enabled bool) (model.InstalledPlugin, 
 	info, err := a.Plugins.SetEnabled(id, enabled)
 	if err == nil {
 		a.registerPlugin(info)
+		a.events.emit(Event{Type: "source:updated", ID: id})
+	}
+	return info, err
+}
+
+func (a *App) SetPluginShowOnHome(id string, show bool) (model.InstalledPlugin, error) {
+	a.sourceMu.Lock()
+	defer a.sourceMu.Unlock()
+	info, err := a.Plugins.SetShowOnHome(id, show)
+	if err == nil {
+		a.events.emit(Event{Type: "source:updated", ID: id})
 	}
 	return info, err
 }

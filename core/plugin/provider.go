@@ -34,6 +34,13 @@ func (e *ErrAuthRequired) Error() string {
 	return "plugin " + e.PluginID + " requires authentication: " + e.Message
 }
 
+func (e *ErrAuthRequired) AuthRequired() bool { return true }
+
+var (
+	_ source.Provider      = (*provider)(nil)
+	_ source.ChartProvider = (*provider)(nil)
+)
+
 type provider struct {
 	manager  *Manager
 	id, name string
@@ -113,6 +120,57 @@ func (p *provider) Categories(ctx context.Context) ([]model.SourceCategory, erro
 	var v []model.SourceCategory
 	err := p.read(ctx, &v, "categories")
 	return v, err
+}
+
+func (p *provider) Charts(ctx context.Context) ([]model.SourceChart, error) {
+	var charts []model.SourceChart
+	err := p.read(ctx, &charts, "charts")
+	if errors.Is(err, moejs.ErrHookNotFound) {
+		cats, catErr := p.Categories(ctx)
+		if catErr != nil {
+			if errors.Is(catErr, moejs.ErrHookNotFound) {
+				return []model.SourceChart{}, nil
+			}
+			return nil, catErr
+		}
+		out := make([]model.SourceChart, 0)
+		for _, c := range cats {
+			if strings.EqualFold(c.Kind, "chart") {
+				id := c.URL
+				if id == "" {
+					id = c.Name
+				}
+				out = append(out, model.SourceChart{ID: id, Name: c.Name})
+			}
+		}
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return charts, nil
+}
+
+func (p *provider) Chart(ctx context.Context, chartID, category string, page int) ([]model.SourceBook, error) {
+	var books []model.SourceBook
+	err := p.read(ctx, &books, "chart", chartID, category, max(1, page))
+	if errors.Is(err, moejs.ErrHookNotFound) {
+		if category == "" {
+			return p.Discover(ctx, chartID, page)
+		}
+		target := category
+		if !strings.HasPrefix(target, "q:") {
+			target = "q:" + target
+		}
+		return p.Discover(ctx, target, page)
+	}
+	if err != nil {
+		return nil, err
+	}
+	for i := range books {
+		books[i].SourceID, books[i].SourceName = p.id, p.name
+	}
+	return books, nil
 }
 
 func (p *provider) GetDetail(ctx context.Context, ref string) (model.SourceBook, error) {
