@@ -5,6 +5,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,13 +26,16 @@ import (
 	"github.com/heartleo/zlib/core/model"
 	"github.com/heartleo/zlib/core/purify"
 	"github.com/heartleo/zlib/core/service"
+	"github.com/heartleo/zlib/core/source"
+	"github.com/heartleo/zlib/internal/metasource"
 )
 
 type Client struct {
-	Local    *service.App
-	Dir, URL string
-	token    string
-	http     http.Client
+	Local     *service.App
+	Dir, URL  string
+	token     string
+	http      http.Client
+	coverHTTP source.SafeHTTPClient
 }
 
 func Remote(raw, token string) (*Client, error) {
@@ -135,6 +140,7 @@ type Snapshot struct {
 	Collections []model.Collection
 	Stats       model.ReadingStats
 	Sources     []model.SourceConfig
+	Plugins     []model.InstalledPlugin
 }
 
 func (c *Client) Load(ctx context.Context) (v Snapshot, err error) {
@@ -151,19 +157,234 @@ func (c *Client) Load(ctx context.Context) (v Snapshot, err error) {
 		if v.Sources, err = a.Store.ListSources(); err != nil {
 			return
 		}
+		v.Plugins = a.ListPlugins()
 		stats, e := a.GetStats()
 		if e != nil {
 			return v, e
 		}
 		v.Stats = *stats
 	} else {
-		for path, dest := range map[string]any{"books": &v.Books, "annotations": &v.Notes, "stats": &v.Stats, "sources": &v.Sources} {
+		for path, dest := range map[string]any{"books": &v.Books, "annotations": &v.Notes, "stats": &v.Stats, "sources": &v.Sources, "plugins": &v.Plugins} {
 			if err = c.call(ctx, "GET", path, nil, dest); err != nil {
 				return
 			}
 		}
 	}
 	return
+}
+
+func (c *Client) FetchCoverURL(ctx context.Context, rawURL string) ([]byte, error) {
+	rawURL = strings.TrimSpace(rawURL)
+	if !strings.HasPrefix(rawURL, "https://") && !strings.HasPrefix(rawURL, "http://") {
+		return nil, source.ErrUnsafeURL
+	}
+	if metasource.TrustedCoverURL(rawURL) {
+		cov, err := metasource.FetchCover(ctx, nil, rawURL)
+		if err == nil && cov != nil && len(cov.Data) > 0 {
+			return cov.Data, nil
+		}
+	}
+	if c.coverHTTP.Timeout == 0 {
+		c.coverHTTP.Timeout = 10 * time.Second
+		c.coverHTTP.MaxResponseBytes = 6 << 20
+	}
+	return c.coverHTTP.Get(ctx, rawURL)
+}
+
+// ResolveBookCover loads a real photographic book cover with a local disk cache.
+// It checks the cache first, then fetches rawURL directly (handling Douban Referer
+// and Open Library redirects via metasource), and otherwise resolves the best cover
+// by ISBN/title across Open Library, Douban Books, and Google Books.
+func (c *Client) ResolveBookCover(ctx context.Context, title, author, isbn, rawURL string) ([]byte, error) {
+	keyInput := strings.TrimSpace(rawURL)
+	if keyInput == "" {
+		keyInput = strings.TrimSpace(isbn) + "|" + strings.TrimSpace(title) + "|" + strings.TrimSpace(author)
+	}
+	if keyInput == "||" {
+		return nil, errors.New("empty cover lookup key")
+	}
+	sum := sha256.Sum256([]byte(keyInput))
+	cacheName := hex.EncodeToString(sum[:16]) + ".img"
+	var cachePath string
+	if c.Dir != "" {
+		cachePath = filepath.Join(c.Dir, "cover-cache", cacheName)
+		if cached, err := os.ReadFile(cachePath); err == nil && len(cached) > 256 {
+			return cached, nil
+		}
+	}
+	if os.Getenv("NOCTUA_OFFLINE") == "1" {
+		return nil, errors.New("offline cover resolution disabled")
+	}
+
+	saveCache := func(raw []byte) ([]byte, error) {
+		if cachePath != "" && len(raw) > 256 {
+			if err := os.MkdirAll(filepath.Dir(cachePath), 0700); err == nil {
+				tmp := cachePath + ".tmp"
+				if os.WriteFile(tmp, raw, 0600) == nil {
+					_ = os.Rename(tmp, cachePath)
+				}
+			}
+		}
+		return raw, nil
+	}
+
+	// 1. Direct cover URL (Z-Library, Open Library, Douban, Google Books)
+	if rawURL != "" {
+		if raw, err := c.FetchCoverURL(ctx, rawURL); err == nil && len(raw) > 256 {
+			return saveCache(raw)
+		}
+	}
+
+	// 2. Direct ISBN lookup via Open Library Covers (fast, no API key needed)
+	cleanISBN := metasource.NormalizeISBN(isbn)
+	if cleanISBN != "" {
+		olURL := "https://covers.openlibrary.org/b/isbn/" + cleanISBN + "-L.jpg?default=false"
+		if cov, err := metasource.FetchCover(ctx, nil, olURL); err == nil && cov != nil && len(cov.Data) > 256 {
+			return saveCache(cov.Data)
+		}
+	}
+
+	// 3. Multi-source metadata lookup via Douban, Open Library, and Google Books
+	q := metasource.Query{Title: strings.TrimSpace(title)}
+	if strings.TrimSpace(author) != "" {
+		q.Authors = []string{strings.TrimSpace(author)}
+	}
+	if cleanISBN != "" {
+		q.ISBNs = []string{cleanISBN}
+	}
+	if q.Empty() {
+		return nil, errors.New("no cover query")
+	}
+	srcs := []metasource.Source{
+		metasource.NewDouban(nil),
+		metasource.NewOpenLibrary(nil),
+		metasource.NewGoogleBooks(nil, ""),
+	}
+	res, err := metasource.Lookup(ctx, srcs, q, metasource.Options{
+		Timeout: 9 * time.Second,
+		Grace:   2500 * time.Millisecond,
+	})
+	if err != nil && len(res.Candidates) == 0 {
+		return nil, err
+	}
+	for _, cand := range res.Candidates {
+		if cand.CoverURL == "" {
+			continue
+		}
+		if cov, e := metasource.FetchCover(ctx, nil, cand.CoverURL); e == nil && cov != nil && len(cov.Data) > 256 {
+			return saveCache(cov.Data)
+		}
+	}
+	return nil, errors.New("no book cover found")
+}
+
+func (c *Client) SetPluginEnabled(ctx context.Context, id string, enabled bool) (v model.InstalledPlugin, err error) {
+	if c.Local != nil {
+		return c.Local.SetPluginEnabled(id, enabled)
+	}
+	err = c.call(ctx, "PATCH", "plugins/"+url.PathEscape(id), map[string]bool{"enabled": enabled}, &v)
+	return
+}
+
+func (c *Client) SetPluginShowOnHome(ctx context.Context, id string, show bool) (v model.InstalledPlugin, err error) {
+	if c.Local != nil {
+		return c.Local.SetPluginShowOnHome(id, show)
+	}
+	err = c.call(ctx, "PATCH", "plugins/"+url.PathEscape(id), map[string]bool{"show_on_home": show}, &v)
+	return
+}
+
+func (c *Client) SetSourceShowOnHome(ctx context.Context, id string, show bool) (v model.SourceConfig, err error) {
+	if c.Local != nil {
+		return c.Local.SetSourceShowOnHome(id, show)
+	}
+	err = c.call(ctx, "PATCH", "sources/"+url.PathEscape(id), map[string]bool{"show_on_home": show}, &v)
+	return
+}
+
+func (c *Client) ListHomeSources(ctx context.Context) (v []model.HomeSourceInfo, err error) {
+	if c.Local != nil {
+		return c.Local.ListHomeSources(ctx), ctx.Err()
+	}
+	err = c.call(ctx, "GET", "sources/home", nil, &v)
+	return
+}
+
+func (c *Client) DiscoverSourceChart(ctx context.Context, sourceID, chartID, category string, page int) (v []model.SourceBook, err error) {
+	if c.Local != nil {
+		return c.Local.DiscoverSourceChart(ctx, sourceID, chartID, category, max(1, page))
+	}
+	path := fmt.Sprintf("sources/%s/chart?chart=%s&category=%s&page=%d",
+		url.PathEscape(sourceID), url.QueryEscape(chartID), url.QueryEscape(category), max(1, page))
+	err = c.call(ctx, "GET", path, nil, &v)
+	return
+}
+
+func (c *Client) DiscoverHomeAggregated(ctx context.Context, category string, page int) (v source.AggregateResult, err error) {
+	if c.Local != nil {
+		return c.Local.DiscoverHomeAggregated(ctx, category, max(1, page))
+	}
+	path := fmt.Sprintf("sources/discover?category=%s&page=%d", url.QueryEscape(category), max(1, page))
+	err = c.call(ctx, "GET", path, nil, &v)
+	return
+}
+
+func (c *Client) SearchAllSources(ctx context.Context, query string, page int) (v []model.MergedBook, err error) {
+	if c.Local != nil {
+		return c.Local.SearchAllSources(ctx, query, max(1, page))
+	}
+	path := fmt.Sprintf("sources/search?q=%s&page=%d", url.QueryEscape(query), max(1, page))
+	err = c.call(ctx, "GET", path, nil, &v)
+	return
+}
+
+func (c *Client) CallPlugin(ctx context.Context, id, method string, args ...any) (v model.PluginCallResult, err error) {
+	if c.Local != nil {
+		return c.Local.CallPlugin(ctx, id, method, args...)
+	}
+	if args == nil {
+		args = []any{}
+	}
+	err = c.call(ctx, "POST", "plugins/"+url.PathEscape(id)+"/call/"+url.PathEscape(method), map[string]any{"args": args}, &v)
+	return
+}
+
+func (c *Client) DiscoverPlugin(ctx context.Context, id, category string, page int) (v []model.SourceBook, err error) {
+	if c.Local != nil {
+		return c.Local.DiscoverPlugin(ctx, id, category, max(1, page))
+	}
+	path := fmt.Sprintf("plugins/%s/discover?category=%s&page=%d", url.PathEscape(id), url.QueryEscape(category), max(1, page))
+	err = c.call(ctx, "GET", path, nil, &v)
+	return
+}
+
+func (c *Client) SearchPlugin(ctx context.Context, id, q string, page int) (v []model.SourceBook, err error) {
+	if c.Local != nil {
+		return c.Local.SearchPlugin(ctx, id, q, max(1, page))
+	}
+	path := fmt.Sprintf("plugins/%s/search?q=%s&page=%d", url.PathEscape(id), url.QueryEscape(q), max(1, page))
+	err = c.call(ctx, "GET", path, nil, &v)
+	return
+}
+
+func (c *Client) PluginBookDetail(ctx context.Context, id, ref string) (v model.SourceBook, err error) {
+	if c.Local != nil {
+		return c.Local.PluginBookDetail(ctx, id, ref)
+	}
+	path := fmt.Sprintf("plugins/%s/detail?ref=%s", url.PathEscape(id), url.QueryEscape(ref))
+	err = c.call(ctx, "GET", path, nil, &v)
+	return
+}
+
+func (c *Client) AcquireFromPlugin(ctx context.Context, id, ref string) (*model.Book, error) {
+	if c.Local != nil {
+		return c.Local.AcquireFromPlugin(ctx, id, ref)
+	}
+	var b model.Book
+	if err := c.call(ctx, "POST", "plugins/"+url.PathEscape(id)+"/acquire", map[string]string{"ref": ref}, &b); err != nil {
+		return nil, err
+	}
+	return &b, nil
 }
 
 func book(id string) string { return "books/" + url.PathEscape(id) }

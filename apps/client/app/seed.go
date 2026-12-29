@@ -10,7 +10,9 @@ import (
 	"github.com/heartleo/zlib/core/format"
 	"github.com/heartleo/zlib/core/library"
 	"github.com/heartleo/zlib/core/model"
+	"github.com/heartleo/zlib/core/plugin"
 	"github.com/heartleo/zlib/core/service"
+	noctuaplugins "github.com/heartleo/zlib/plugins/noctua"
 )
 
 // These classical texts are in the public domain. No account, sample reading
@@ -52,6 +54,7 @@ func Seed(a *service.App, dir string) error {
 		return err
 	}
 	defer os.RemoveAll(work)
+	var imported []string
 	for i, book := range []struct{ title, author, english, text string }{
 		{"逍遥游", "庄子", "FREE AND EASY WANDERING", wander},
 		{"赤壁赋", "东坡居士", "ODE TO THE RED CLIFF", cliff},
@@ -78,6 +81,41 @@ func Seed(a *service.App, dir string) error {
 		if err = a.Store.SaveBook(b); err != nil {
 			return err
 		}
+		imported = append(imported, b.ID)
+	}
+	col := model.Collection{Name: "古典散文"}
+	if err := a.Store.SaveCollection(&col); err == nil {
+		for _, id := range imported {
+			_ = a.Store.AddToCollection(id, col.ID)
+		}
 	}
 	return nil
+}
+
+// EnsureBundledPlugins installs the embedded Z-Library content-source plugin
+// once into the local library if it is not already installed.
+func EnsureBundledPlugins(a *service.App, dir string) error {
+	if _, err := a.Plugins.Get("noctua.zlibrary"); err == nil {
+		return nil
+	}
+	tmp, err := os.MkdirTemp(dir, "bundled-zlibrary-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	for _, name := range []string{"plugin.json", "main.js"} {
+		raw, err := noctuaplugins.ZLibrary.ReadFile("zlibrary/" + name)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(tmp, name), raw, 0600); err != nil {
+			return err
+		}
+	}
+	hash, err := plugin.DirectorySHA256(tmp)
+	if err != nil {
+		return err
+	}
+	_, err = a.InstallPlugin(context.Background(), plugin.InstallRequest{Path: tmp, SHA256: hash})
+	return err
 }
