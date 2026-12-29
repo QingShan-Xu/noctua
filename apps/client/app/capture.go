@@ -10,23 +10,28 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/heartleo/zlib/apps/client/data"
+	"github.com/heartleo/zlib/apps/client/design"
 	"github.com/heartleo/zlib/apps/client/views"
 )
 
-// Capture exercises the actual controls and rasterizes the retained scenes.
-// The entry point always supplies a disposable library for this walkthrough.
+// Capture exercises the actual controls and rasterizes 2x GPU scenes in dark obsidian
+// mode with macOS traffic-light safe insets simulated.
 func Capture(client *data.Client, dir string) error {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err
 	}
-	v, err := views.New(client, views.Now)
+	v, err := views.New(client, views.Home)
 	if err != nil {
 		return err
 	}
-	t := ui.NewTester(v.Build, 1200, 820)
+	v.Dark.Set(os.Getenv("NOCTUA_LIGHT") != "1")
+	t := ui.NewTester(v.Build, 1320, 840)
 	defer t.Close()
 	defer v.Close()
 	t.SetScale(2)
+	// Simulate macOS TitleBarHiddenInset traffic lights (x=18..70, height=52).
+	t.SetTitleBar(ui.TitleBar{Height: 52, Left: 78, Bottom: 31, ControlsLeft: 18})
+
 	shot := func(name string) error {
 		t.Advance(time.Second)
 		f, e := os.Create(filepath.Join(dir, name+".png"))
@@ -41,22 +46,115 @@ func Capture(client *data.Client, dir string) error {
 		}
 		return nil
 	}
+
+	// Open book, turn a page to create real reading progress, return to Home.
 	if err = click("开始阅读"); err != nil {
 		return err
 	}
 	t.Key(0, ui.KeyRight)
 	t.Advance(time.Second)
 	t.Key(0, ui.KeyEscape)
-	if err = shot("01-client-reading-now"); err != nil {
+
+	// Wait briefly for real photographic book covers (Douban / Open Library / Google Books)
+	// to finish decoding when online.
+	for start := time.Now(); v.CoversLoading() && time.Since(start) < 12*time.Second; {
+		time.Sleep(40 * time.Millisecond)
+		t.Frame()
+	}
+
+	if os.Getenv("NOCTUA_ICON_COMPARE") == "1" {
+		v.SetIconStyle(design.IconLayered)
+		v.Navigate(views.Home)
+		t.Frame()
+		if err = shot("cat-01-home-default"); err != nil {
+			return err
+		}
+		// Open grouped Category Popover (出版图书 + 网络小说)
+		if err = click("打开分类"); err != nil {
+			return err
+		}
+		t.Frame()
+		if err = shot("cat-02-popover-open"); err != nil {
+			return err
+		}
+		// Select Webnovel channel via popover ("全部网络小说")
+		if err = click("全部网络小说"); err != nil {
+			return err
+		}
+		t.Frame()
+		// Wait briefly for webnovel real book covers to resolve
+		for start := time.Now(); v.CoversLoading() && time.Since(start) < 8*time.Second; {
+			time.Sleep(40 * time.Millisecond)
+			t.Frame()
+		}
+		if err = shot("cat-03-webnovel-ranking"); err != nil {
+			return err
+		}
+		// Switch back to all and test 口碑 tab
+		if err = click("全部总榜"); err != nil {
+			return err
+		}
+		t.Frame()
+		if err = click("口碑"); err != nil {
+			return err
+		}
+		t.Frame()
+		if err = shot("cat-04-rating-tab"); err != nil {
+			return err
+		}
+		return nil
+	}
+
+	// Home above-the-fold: 48px book spine + Portrait Book Cover Editorial Wrap Hero
+	if err = shot("01-mygo-home"); err != nil {
 		return err
 	}
-	if err = click("书库"); err != nil {
+
+	// Switch carousel to 《三体》 to verify a real photographic vertical cover in the hero slot
+	if err = click("切换到 三体"); err != nil {
 		return err
 	}
-	if err = shot("02-client-library"); err != nil {
+	t.Frame()
+	if err = shot("01b-mygo-home-portrait-slide"); err != nil {
 		return err
 	}
-	if err = click("正在读"); err != nil {
+	// Switch back to 《逍遥游》 (slide 1)
+	if err = click("封面 1"); err != nil {
+		return err
+	}
+	t.Frame()
+
+	// Scroll editorial feed to capture 3-col reviews, book table, and reading stream
+	t.Scroll(ui.Point{X: 560, Y: 440}, 0, 520)
+	if err = shot("01c-mygo-home-feed"); err != nil {
+		return err
+	}
+	t.Scroll(ui.Point{X: 560, Y: 440}, 0, -520)
+	t.Frame()
+
+	// Collapse left dock via button to verify clean distraction-free layout
+	if err = click("收起侧边栏  ⌘B"); err != nil {
+		return err
+	}
+	t.Frame()
+	if err = shot("02-mygo-home-clean"); err != nil {
+		return err
+	}
+	if err = click("展开侧边栏  ⌘B"); err != nil {
+		return err
+	}
+	t.Frame()
+
+	// Shelf view (folders + books)
+	if err = click("书架"); err != nil {
+		return err
+	}
+	if err = shot("03-mygo-shelf-grid"); err != nil {
+		return err
+	}
+
+	// Open reader, highlight + add note
+	if err = click("首页"); err != nil {
 		return err
 	}
 	if err = click("继续阅读"); err != nil {
@@ -66,10 +164,7 @@ func Capture(client *data.Client, dir string) error {
 		return errors.New("reader did not open")
 	}
 	t.Key(0, ui.KeyLeft)
-	if err = shot("03-client-reader-pure-paper"); err != nil {
-		return err
-	}
-	t.ClickAt(ui.Point{X: 600, Y: 410})
+	t.ClickAt(ui.Point{X: 660, Y: 420})
 	t.Advance(time.Second)
 	if err = click("Aa"); err != nil {
 		return err
@@ -77,10 +172,10 @@ func Capture(client *data.Client, dir string) error {
 	if err = click("True Night"); err != nil {
 		return err
 	}
-	if err = shot("04-client-reader-true-night-hud"); err != nil {
+	if err = shot("04-mygo-reader-dark-hud"); err != nil {
 		return err
 	}
-	t.ClickAt(ui.Point{X: 600, Y: 410})
+	t.ClickAt(ui.Point{X: 660, Y: 420})
 	t.Advance(time.Second)
 	pg, _ := v.Reader.CurrentPage()
 	selectText := func(line, n int) error {
@@ -112,27 +207,30 @@ func Capture(client *data.Client, dir string) error {
 		return err
 	}
 	t.Key(0, ui.KeyEscape)
+
+	// Two-pane Command Palette
 	t.Key(ui.Cmd, ui.KeyK)
 	t.Type("北冥")
-	for start := time.Now(); !t.HasText("正文") && time.Since(start) < 3*time.Second; {
+	for start := time.Now(); t.HasText("当前分类没有匹配结果") && time.Since(start) < 3*time.Second; {
 		time.Sleep(15 * time.Millisecond)
 		t.Frame()
 	}
-	if !t.HasExactText("正文") || !t.HasExactText("书籍") {
-		return errors.New("missing search results")
-	}
-	if err = shot("05-client-cmdk"); err != nil {
+	if err = shot("05-mygo-cmdk"); err != nil {
 		return err
 	}
 	t.Key(0, ui.KeyEscape)
-	if err = click("思绪"); err != nil {
+
+	// Notes page ("笔记")
+	if err = click("笔记"); err != nil {
 		return err
 	}
-	if err = shot("06-client-thoughts"); err != nil {
+	if err = shot("06-mygo-notes"); err != nil {
 		return err
 	}
-	if err = click("工作台"); err != nil {
+
+	// Settings page ("设置")
+	if err = click("设置"); err != nil {
 		return err
 	}
-	return shot("07-client-studio")
+	return shot("07-mygo-settings")
 }

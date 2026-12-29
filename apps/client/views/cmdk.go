@@ -2,6 +2,8 @@ package views
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -10,12 +12,91 @@ import (
 	"github.com/heartleo/zlib/core/model"
 )
 
-var commands = map[string]string{"import": "导入书籍", "paper": "更换纸面", "export": "导出思绪", "studio": "打开工作台"}
-var categories = map[string]string{"book": "书籍", "passage": "正文", "annotation": "思绪", "source_book": "书源", "command": "指令", "ai_ask": "问书"}
+var commands = map[string]string{
+	"import": "导入图书",
+	"paper":  "切换背景",
+	"export": "查看笔记",
+	"studio": "打开设置",
+}
+
+var categories = map[string]string{
+	"book":        "书籍",
+	"passage":     "正文",
+	"annotation":  "笔记",
+	"source_book": "书源",
+	"command":     "指令",
+	"ai_ask":      "AI",
+}
+
+type cmdScopeDef struct {
+	id, label, ic string
+}
+
+var cmdScopes = []cmdScopeDef{
+	{"", "全部", "compass"},
+	{"book", "书籍", "book-open"},
+	{"source_book", "Z-Library", "globe"},
+	{"passage", "正文", "align-left"},
+	{"annotation", "笔记", "notebook-text"},
+	{"actions", "AI 与指令", "sparkles"},
+}
+
+func (v *View) externalSourceScopeLabel() string {
+	if v.enabledExternalSourceCount() >= 2 {
+		return "全部书源"
+	}
+	return "Z-Library"
+}
+
+func (v *View) canSearchExternalSources() bool {
+	if len(v.homeSources) > 0 {
+		for _, src := range v.homeSources {
+			if !src.Enabled {
+				continue
+			}
+			if src.ID != zlibraryPluginID || v.zlibLoggedIn {
+				return true
+			}
+		}
+		return false
+	}
+	for _, src := range v.Sources {
+		if src.Enabled {
+			return true
+		}
+	}
+	for _, pl := range v.Plugins {
+		if pl.Enabled && slices.Contains(pl.Manifest.Capabilities, model.PluginCapContentSource) {
+			if pl.Manifest.ID != zlibraryPluginID || v.zlibLoggedIn {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func mergedSourceBadge(mb model.MergedBook) string {
+	primary := sourceBookDisplayName(mb.Primary)
+	if len(mb.Sources) > 1 {
+		return fmt.Sprintf("%s +%d 源", primary, len(mb.Sources)-1)
+	}
+	return primary
+}
+
+func (v *View) findCmdMergedHit(h model.OmniSearchHit) (model.MergedBook, bool) {
+	for _, mb := range v.cmdMergedHits {
+		if mb.Primary.BookURL == h.ID && (h.BookID == "" || mb.Primary.SourceID == h.BookID) {
+			return mb, true
+		}
+	}
+	return model.MergedBook{}, false
+}
 
 func (v *View) Commands() {
 	v.command = !v.command
 	v.query.Set("")
+	v.cmdScope = ""
+	v.cmdMergedHits = nil
 	if v.command {
 		v.results = ui.NewSignal(0)
 		v.search("")
@@ -35,6 +116,7 @@ func (v *View) search(q string) {
 	if v.Reader != nil {
 		id = v.Book.ID
 	}
+	v.cmdMergedHits = nil
 	apply := func(hits []model.OmniSearchHit, err error) {
 		if seq != v.searchSeq || !v.command || ctx.Err() != nil {
 			return
@@ -50,6 +132,7 @@ func (v *View) search(q string) {
 	}
 	v.hits = nil
 	v.results.Set(v.results.Peek() + 1)
+	searchExternal := q != "" && v.canSearchExternalSources()
 	post := v.Context.Post
 	v.jobs.Go(func() {
 		select {
@@ -61,7 +144,85 @@ func (v *View) search(q string) {
 		if ctx.Err() == nil {
 			post(func() { apply(h, e) })
 		}
+		if searchExternal && ctx.Err() == nil {
+			sctx, scancel := context.WithTimeout(ctx, 8*time.Second)
+			merged, merr := v.Client.SearchAllSources(sctx, q, 1)
+			scancel()
+			if merr == nil && len(merged) > 0 && ctx.Err() == nil {
+				post(func() {
+					if seq != v.searchSeq || !v.command || ctx.Err() != nil {
+						return
+					}
+					limit := min(12, len(merged))
+					v.cmdMergedHits = merged[:limit]
+					// Replace any unmerged source_book hits from OmniSearch with the deduped multi-source hits.
+					filtered := v.hits[:0]
+					for _, existing := range v.hits {
+						if existing.Kind != "source_book" {
+							filtered = append(filtered, existing)
+						}
+					}
+					v.hits = filtered
+					for _, mb := range v.cmdMergedHits {
+						pb := mb.Primary
+						sub := strings.Join(pb.Authors, " · ")
+						if pb.Format != "" || pb.WordCount != "" {
+							meta := strings.TrimSpace(strings.ToUpper(pb.Format) + " " + pb.WordCount)
+							if sub != "" {
+								sub += "  ·  " + meta
+							} else {
+								sub = meta
+							}
+						}
+						badge := mergedSourceBadge(mb)
+						hint := badge + " · 回车直接下载入库"
+						if len(mb.Sources) > 1 {
+							hint = fmt.Sprintf("%s · 回车查看 %d 个可用书源", badge, len(mb.Sources))
+						}
+						v.hits = append(v.hits, model.OmniSearchHit{
+							Kind:     "source_book",
+							ID:       pb.BookURL,
+							BookID:   pb.SourceID,
+							Title:    pb.Title,
+							Subtitle: sub,
+							Snippet:  hint,
+							Score:    0.72,
+						})
+					}
+					v.results.Set(v.results.Peek() + 1)
+				})
+			}
+		}
 	})
+}
+
+func matchCmdScope(scope string, h model.OmniSearchHit) bool {
+	switch scope {
+	case "":
+		return true
+	case "book":
+		return h.Kind == "book"
+	case "source_book":
+		return h.Kind == "source_book"
+	case "passage":
+		return h.Kind == "passage"
+	case "annotation":
+		return h.Kind == "annotation"
+	case "actions":
+		return h.Kind == "command" || h.Kind == "ai_ask"
+	default:
+		return true
+	}
+}
+
+func (v *View) scopedHits() []model.OmniSearchHit {
+	var out []model.OmniSearchHit
+	for _, h := range v.hits {
+		if matchCmdScope(v.cmdScope, h) {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 func (v *View) choose(h model.OmniSearchHit) {
@@ -80,11 +241,23 @@ func (v *View) choose(h model.OmniSearchHit) {
 				v.panel = "paper"
 			}
 		case "export":
-			v.Navigate(Thoughts)
+			v.Navigate(Notes)
 		case "studio":
-			v.Studio()
+			v.OpenSettings(0)
 		}
 	case "source_book":
+		if mb, ok := v.findCmdMergedHit(h); ok {
+			if len(mb.Sources) > 1 {
+				v.openMagBook(mergedToMag(mb, 0))
+			} else {
+				v.acquireSourceBook(mb.Primary)
+			}
+			return
+		}
+		if h.BookID != "" && v.isPluginSource(h.BookID) {
+			v.acquireFromSource(h.BookID, h.ID, h.Title)
+			return
+		}
 		v.work(func(ctx context.Context) error { return v.Client.Article(ctx, h.ID) }, v.Refresh)
 	case "ai_ask":
 		v.ask("ask", v.query.Peek())
@@ -94,17 +267,25 @@ func (v *View) choose(h model.OmniSearchHit) {
 		}
 	}
 }
+
 func (v *View) cmdk() {
 	p := v.pal
 	v.backdrop(v.Back)
-	w := min(740, v.w-26)
-	v.glass(ui.Column(), 25).Style(s.Position(s.Absolute), s.Top(v.h*.19), s.Width(w), s.Left((v.w-w)/2), s.Background(p.Base.Alpha(.92)), s.Padding(12), s.Gap(10)).Children(func() {
-		ui.Row().Style(wide, middle, s.Height(54), s.PaddingX(12), s.Gap(14)).Children(func() {
-			icon("search", 24, p.Muted)
-			field := ui.TextInputBase(v.query).Placeholder("搜索书名、正文、批注或指令")
+	w := min(float32(690), v.w-32)
+	ui.Column().Style(
+		s.Position(s.Absolute), s.Top(v.h*.14), s.Width(w), s.Left((v.w-w)/2),
+		s.Background(p.Layer), s.Radius(16), s.Overflow(s.Clip),
+		s.BorderWidth(1), s.BorderColor(p.LineStrong),
+		s.Shadow(s.BoxShadow{Blur: 40, Y: 16, Color: s.RGBA(0, 0, 0, .52)}),
+	).Children(func() {
+		// Top search input bar
+		ui.Row().Style(wide, middle, s.Height(54), s.PaddingX(18), s.Gap(12), s.Background(p.Layer)).Children(func() {
+			v.icon("search", 17, p.Muted)
+			field := ui.TextInputBase(v.query).Placeholder("搜索书名、正文、笔记或指令")
 			field.OnSubmit(func() {
-				if v.cursor < len(v.hits) {
-					v.choose(v.hits[v.cursor])
+				list := v.scopedHits()
+				if v.cursor < len(list) {
+					v.choose(list[v.cursor])
 				}
 			})
 			field.OnTextKey(func(key ui.TextKey) bool {
@@ -115,8 +296,9 @@ func (v *View) cmdk() {
 				if key.Key != ui.KeyDown && key.Key != ui.KeyUp {
 					return false
 				}
+				list := v.scopedHits()
 				if key.Key == ui.KeyDown {
-					v.cursor = min(len(v.hits)-1, v.cursor+1)
+					v.cursor = min(len(list)-1, v.cursor+1)
 				} else {
 					v.cursor = max(0, v.cursor-1)
 				}
@@ -124,61 +306,153 @@ func (v *View) cmdk() {
 				v.results.Set(v.results.Peek() + 1)
 				return true
 			})
-			field.Style(grow, s.Height(38), s.FontSize(21), s.TextColor(p.Ink), s.PlaceholderColor(p.Muted)).Label("搜索与指令").AutoFocus()
-			v.chip("esc", false, v.Back)
+			field.Style(grow, s.Height(34), s.FontSize(16), s.TextColor(p.Ink), s.PlaceholderColor(p.Subtle)).Label("搜索与指令").AutoFocus()
+			action("关闭", v.Back).Style(
+				s.Padding(3, 8), s.Radius(6),
+				s.Background(p.Elevated), s.BorderWidth(1), s.BorderColor(p.Line),
+			).Children(func() {
+				txt("ESC", 10.5, p.Muted).Style(s.FontWeight(s.Semibold))
+			})
 		})
+
 		line(p)
 		ui.Watch(v.query.Get, func(q, _ string) { v.search(q) })
+
+		// OpenSea-style two-pane body: left scope rail + right grouped results
 		ui.Dynamic(func() {
 			v.results.Get()
-			maxRows := max(1, int((v.h*.7-150)/66))
-			start := v.cursor / maxRows * maxRows
-			if len(v.hits) == 0 {
-				txt("没有匹配的结果", 15, p.Muted).Style(s.Padding(18))
-			}
-			ui.Column().Style(wide, s.Gap(2)).Children(func() {
-				for i := start; i < min(len(v.hits), start+maxRows); i++ {
-					h := v.hits[i]
-					bg := s.Transparent
-					if v.cursor == i {
-						bg = p.Ink.Alpha(.075)
-					}
-					action(h.Title, func() { v.choose(h) }).Style(wide, s.Height(61), s.PaddingX(15), s.Gap(14), s.Justify(s.Start), s.Radius(13), s.Background(bg), s.Hover(s.Background(p.Line.Alpha(.6)))).Children(func() {
-						name := map[string]string{"book": "book", "passage": "toc", "annotation": "note", "source_book": "globe", "command": "next", "ai_ask": "search"}[h.Kind]
-						icon(name, 19, p.Muted)
-						ui.Column().Style(grow, s.Gap(4)).Children(func() {
-							title, sub := h.Title, h.Subtitle
-							if h.Kind == "command" {
-								title = commands[h.ID]
+			list := v.scopedHits()
+			ui.Row().Style(wide, s.Height(min(float32(330), max(float32(220), v.h*.46)))).Children(func() {
+				// Left scope filter rail
+				ui.Column().Style(
+					s.Width(148), s.Height(s.Fill), s.NoShrink(true),
+					s.Background(p.Chrome), s.Padding(10), s.Gap(3),
+				).Children(func() {
+					for _, sc := range cmdScopes {
+						scope := sc
+						if scope.id == "source_book" {
+							scope.label = v.externalSourceScopeLabel()
+						}
+						count := 0
+						for _, h := range v.hits {
+							if matchCmdScope(scope.id, h) {
+								count++
 							}
-							if h.Kind == "ai_ask" {
-								title = "向这本书提问"
-							}
-							if h.Snippet != "" {
-								sub = strings.Join(strings.Fields(h.Snippet), " ")
-							}
-							txt(title, 16, p.Ink).Style(wide, s.FontWeight(s.Medium))
-							if sub != "" {
-								txt(sub, 13, p.Muted).Style(wide)
+						}
+						active := v.cmdScope == scope.id
+						bg, icCol, txCol := s.Transparent, p.Muted, p.Ink.Alpha(.76)
+						if active {
+							bg, icCol, txCol = p.Active, p.Ink, p.Ink
+						}
+						action(scope.label, func() {
+							v.cmdScope = scope.id
+							v.cursor = 0
+							v.results.Set(v.results.Peek() + 1)
+						}).Style(
+							wide, s.Height(32), s.PaddingX(10), s.Radius(8), s.Gap(8),
+							middle, s.Justify(s.Start), s.Background(bg),
+							s.Hover(s.Background(p.Elevated)),
+						).Children(func() {
+							v.icon(scope.ic, 14, icCol)
+							txt(scope.label, 12.5, txCol).Style(grow, s.FontWeight(s.Medium))
+							if count > 0 {
+								txt(fmt.Sprintf("%d", count), 11, p.Subtle)
 							}
 						})
-						txt(categories[h.Kind], 12, p.Muted)
-					})
-				}
-			})
-			if len(v.hits) > maxRows {
-				ui.Row().Style(wide, middle, s.Justify(s.End)).Children(func() {
-					move := func(i int) { v.cursor = i; v.results.Set(v.results.Peek() + 1) }
-					if start > 0 {
-						v.chip("上一组", false, func() { move(start - maxRows) })
-					}
-					if start+maxRows < len(v.hits) {
-						v.chip("下一组", false, func() { move(start + maxRows) })
 					}
 				})
-			}
+
+				vline(p)
+
+				// Right hits column
+				ui.ScrollView().Style(grow, s.Height(s.Fill), s.MinHeight(0)).Children(func() {
+					ui.Column().Style(wide, s.Padding(10), s.Gap(3)).Children(func() {
+						if len(list) == 0 {
+							ui.Row().Style(wide, s.Padding(36, 16), s.Justify(s.Center)).Children(func() {
+								txt("当前分类没有匹配结果", 13.5, p.Muted)
+							})
+							return
+						}
+						for i, hit := range list {
+							h := hit
+							idx := i
+							selected := v.cursor == idx
+							bg, border := s.Transparent, s.Transparent
+							if selected {
+								bg, border = p.Active, p.LineStrong
+							}
+							action(h.Title, func() { v.choose(h) }).Style(
+								wide, s.Height(52), s.PaddingX(12), s.Gap(12),
+								middle, s.Justify(s.Start), s.Radius(9),
+								s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
+								s.Hover(s.Background(p.Elevated)),
+							).Children(func() {
+								icName := map[string]string{
+									"book":        "book-open",
+									"passage":     "align-left",
+									"annotation":  "notebook-text",
+									"source_book": "globe",
+									"command":     "command",
+									"ai_ask":      "sparkles",
+								}[h.Kind]
+								if icName == "" {
+									icName = "book-open"
+								}
+								icBg := p.Elevated
+								icCol := p.Muted
+								if selected {
+									icBg = p.Accent.Alpha(.18)
+									icCol = p.AccentInk
+								}
+								ui.Box().Style(s.Size(30), s.Radius(7), s.Background(icBg), middle, s.Justify(s.Center), s.NoShrink(true)).Children(func() {
+									v.icon(icName, 14.5, icCol)
+								})
+
+								ui.Column().Style(grow, s.Gap(2)).Children(func() {
+									title, sub := h.Title, h.Subtitle
+									if h.Kind == "command" {
+										if mapped, ok := commands[h.ID]; ok {
+											title = mapped
+										}
+									}
+									if h.Kind == "ai_ask" {
+										title = "向这本书提问"
+									}
+									if h.Snippet != "" {
+										sub = strings.Join(strings.Fields(h.Snippet), " ")
+									}
+									ui.Row().Style(wide, middle, s.Gap(6)).Children(func() {
+										txt(title, 13.5, p.Ink).Style(s.FontWeight(s.Semibold))
+										cat := categories[h.Kind]
+										if h.Kind == "source_book" {
+											if mb, ok := v.findCmdMergedHit(h); ok {
+												cat = mergedSourceBadge(mb)
+											}
+										}
+										if cat != "" {
+											ui.Box().Style(s.Padding(1, 6), s.Radius(10), s.Background(p.Elevated)).Children(func() {
+												txt(cat, 10, p.Muted).Style(s.FontWeight(s.Medium))
+											})
+										}
+									})
+									if sub != "" {
+										txt(sub, 11.5, p.Muted).Style(wide)
+									}
+								})
+
+								if selected {
+									v.icon("corner-down-left", 13.5, p.AccentInk)
+								}
+							})
+						}
+					})
+				})
+			})
 		})
+
 		line(p)
-		txt("↑ ↓   选择          ↵   打开          esc   关闭", 12, p.Muted).Style(s.Margin(4, 14, 6))
+		ui.Row().Style(wide, s.Padding(8, 16), s.Background(p.Chrome), middle).Children(func() {
+			txt("↑ ↓ 选择   ·   ↵ 打开   ·   ESC 关闭", 11.5, p.Subtle)
+		})
 	})
 }

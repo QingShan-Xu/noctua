@@ -127,16 +127,16 @@ func (v *View) speak(i int) {
 func (v *View) capsule() {
 	a := v.audio
 	w := min(v.w-24, float32(337))
-	v.glass(ui.Row(), 28).Style(s.Position(s.Absolute), s.Bottom(24), s.Left((v.w-w)/2), s.Height(54), s.Width(w), s.Justify(s.Center), middle, s.Gap(5)).Children(func() {
-		icon("audio", 17, v.pal.Ink)
-		txt(fmt.Sprintf("%d / %d", a.index+1, len(a.lines)), 13, v.pal.Muted)
-		v.iconButton("上一句", "left", func() { v.speak(max(0, a.index-1)) })
+	v.glass(ui.Row(), 24).Style(s.Position(s.Absolute), s.Bottom(24), s.Left((v.w-w)/2), s.Height(48), s.Width(w), s.Justify(s.Center), middle, s.Gap(6)).Children(func() {
+		v.icon("audio-lines", 16, v.pal.Ink)
+		txt(fmt.Sprintf("%d / %d", a.index+1, len(a.lines)), 12.5, v.pal.Muted)
+		v.iconButton("上一句", "chevron-left", func() { v.speak(max(0, a.index-1)) })
 		label := "暂停"
 		if a.paused {
 			label = "继续"
 		}
 		v.chip(label, false, func() { v.pause(!a.paused) })
-		v.iconButton("下一句", "right", func() { v.speak(a.index + 1) })
-		v.iconButton("停止听书", "close", func() { v.stopAudio(); v.changed() })
+		v.iconButton("下一句", "chevron-right", func() { v.speak(a.index + 1) })
+		v.iconButton("停止听书", "x", func() { v.stopAudio(); v.changed() })
 	})
 }

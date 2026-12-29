@@ -35,20 +35,35 @@ func Connect(dir, remote string) (*data.Client, error) {
 		a.Close()
 		return nil, err
 	}
+	if err = EnsureBundledPlugins(a, dir); err != nil {
+		a.Close()
+		return nil, err
+	}
 	return &data.Client{Local: a, Dir: dir}, nil
 }
+
 func menu(v *views.View) *mygo.Menu {
 	item := func(name, key string, fn func()) *mygo.MenuItem {
 		return &mygo.MenuItem{Label: name, Accelerator: key, Click: func(*mygo.MenuItem, *mygo.Window) { fn() }}
 	}
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu},
-		{Label: "文件", Submenu: []*mygo.MenuItem{item("导入书籍", "CmdOrCtrl+O", v.Pick), item("搜索与指令", "CmdOrCtrl+K", v.Commands), item("工作台", "CmdOrCtrl+,", v.Studio), {Role: mygo.RoleQuit}}},
+		{Label: "文件", Submenu: []*mygo.MenuItem{
+			item("导入图书…", "CmdOrCtrl+O", v.Pick),
+			item("搜索与命令", "CmdOrCtrl+K", v.Commands),
+			item("设置", "CmdOrCtrl+,", func() { v.Navigate(views.Settings) }),
+			{Role: mygo.RoleQuit},
+		}},
 		{Role: mygo.RoleEditMenu},
+		{Label: "视图", Submenu: []*mygo.MenuItem{
+			item("展开或收起侧边栏", "CmdOrCtrl+B", v.ToggleSidebar),
+			item("切换深色/浅色外观", "CmdOrCtrl+Shift+D", v.ToggleTheme),
+		}},
 		{Label: "前往", Submenu: []*mygo.MenuItem{
-			item("正在读", "CmdOrCtrl+1", func() { v.Navigate(views.Now) }),
-			item("书库", "CmdOrCtrl+2", func() { v.Navigate(views.Library) }),
-			item("思绪", "CmdOrCtrl+3", func() { v.Navigate(views.Thoughts) }),
+			item("首页", "CmdOrCtrl+1", func() { v.Navigate(views.Home) }),
+			item("书架", "CmdOrCtrl+2", func() { v.Navigate(views.Shelf) }),
+			item("笔记", "CmdOrCtrl+3", func() { v.Navigate(views.Notes) }),
+			item("设置", "CmdOrCtrl+4", func() { v.Navigate(views.Settings) }),
 		}},
 		{Role: mygo.RoleWindowMenu},
 	})
@@ -71,7 +86,11 @@ func bind(v *views.View) {
 			}
 		})
 	})
-	off := mygo.Theme.OnUpdated(func() { v.Dark.Set(mygo.Theme.IsDark()) })
+	off := mygo.Theme.OnUpdated(func() {
+		if !v.ThemeLocked {
+			v.Dark.Set(mygo.Theme.IsDark())
+		}
+	})
 	ui.OnCleanup(func() { off(); cancel(); wg.Wait(); v.Close() })
 }
 
@@ -92,8 +111,32 @@ func Run(c *data.Client) error {
 				v.Router = ui.NewRouter("/")
 				v.Router.SystemStack = true
 			}
-			v.Dark.Set(mygo.Theme.IsDark())
-			v.Window = mygo.NewWindow(mygo.WindowOptions{Title: "Noctua", Width: 1200, Height: 820, MinWidth: 570, MinHeight: 480, Hidden: mobile, Content: ui.View(func() { v.Build(); bind(v) })})
+			if os.Getenv("NOCTUA_LIGHT") == "1" {
+				v.ThemeLocked = true
+				v.Dark.Set(false)
+			} else if os.Getenv("NOCTUA_DARK") == "1" {
+				v.ThemeLocked = true
+				v.Dark.Set(true)
+			} else {
+				v.Dark.Set(mygo.Theme.IsDark())
+			}
+			opts := mygo.WindowOptions{
+				Title:     "Noctua",
+				Width:     1320,
+				Height:    840,
+				MinWidth:  780,
+				MinHeight: 540,
+				Hidden:    mobile,
+				Content:   ui.View(func() { v.Build(); bind(v) }),
+			}
+			if !mobile {
+				opts.TitleBarStyle = mygo.TitleBarHiddenInset
+				opts.TitleBarHeight = 52
+				if runtime.GOOS == "darwin" {
+					opts.TrafficLightPosition = &mygo.Point{X: 13, Y: 18}
+				}
+			}
+			v.Window = mygo.NewWindow(opts)
 			if !mobile {
 				v.Window.OnFileDrop(func(e *mygo.FileDropEvent) { v.Import(e.Paths) })
 				m := menu(v)
@@ -104,7 +147,12 @@ func Run(c *data.Client) error {
 				}
 				return
 			}
-			tabs = append(tabs, mygo.TabItem{Title: name, Symbol: []string{"book", "books.vertical", "quote.opening"}[i], Icon: views.TabIcon(i), Window: v.Window})
+			tabs = append(tabs, mygo.TabItem{
+				Title:  name,
+				Symbol: []string{"house", "books.vertical", "note.text", "gearshape"}[i],
+				Icon:   views.TabIcon(i),
+				Window: v.Window,
+			})
 		}
 		if _, startup = mygo.NewTabs(tabs...); startup != nil {
 			mygo.App.Quit()
