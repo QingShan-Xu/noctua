@@ -101,6 +101,20 @@ func TestMultiSourceClientLocalAndRemote(t *testing.T) {
 			if _, err := client.SetSourceShowOnHome(ctx, "rss-1", true); err != nil {
 				t.Fatalf("restore ShowOnHome: %v", err)
 			}
+			if info, err := client.SetPluginChartWeight(ctx, "plug.test", 1.8); err != nil || info.ChartWeight != 1.8 {
+				t.Fatalf("SetPluginChartWeight: %+v (%v)", info, err)
+			}
+			if cfg, err := client.SetSourceChartWeight(ctx, "rss-1", 0.7); err != nil || cfg.ChartWeight() != 0.7 {
+				t.Fatalf("SetSourceChartWeight: %+v (%v)", cfg, err)
+			}
+			fused, err := client.DiscoverUnifiedChart(ctx, "popular", "科幻", 1)
+			if err != nil || len(fused.Merged) == 0 {
+				t.Fatalf("DiscoverUnifiedChart: %+v (%v)", fused, err)
+			}
+			routes, err := client.ResolveBookRoutes(ctx, "Shared", "Author", "")
+			if err != nil || len(routes.Routes) == 0 {
+				t.Fatalf("ResolveBookRoutes: %+v (%v)", routes, err)
+			}
 		})
 	}
 }

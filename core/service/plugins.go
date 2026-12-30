@@ -65,6 +65,16 @@ func (a *App) SetPluginShowOnHome(id string, show bool) (model.InstalledPlugin, 
 	return info, err
 }
 
+func (a *App) SetPluginChartWeight(id string, weight float64) (model.InstalledPlugin, error) {
+	a.sourceMu.Lock()
+	defer a.sourceMu.Unlock()
+	info, err := a.Plugins.SetChartWeight(id, weight)
+	if err == nil {
+		a.events.emit(Event{Type: "source:updated", ID: id})
+	}
+	return info, err
+}
+
 func (a *App) UninstallPlugin(id string) error {
 	a.sourceMu.Lock()
 	defer a.sourceMu.Unlock()

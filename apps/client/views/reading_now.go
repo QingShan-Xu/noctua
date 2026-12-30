@@ -172,11 +172,18 @@ func (v *View) syncRankTabFromChartID(chartID string) {
 }
 
 func (v *View) selectRankSource(sourceID string) {
-	v.rankSourceID = sourceID
-	if src, ok := v.findVisibleHomeSource(sourceID); ok && len(src.Charts) > 0 {
-		v.rankChartID = src.Charts[0].ID
+	if sourceID == "" || sourceID == unifiedRankSourceID {
+		v.rankSourceID = unifiedRankSourceID
+		if v.rankChartID != "popular" && v.rankChartID != "recommended" && v.rankChartID != "newest" && v.rankChartID != "rating" {
+			v.rankChartID = "popular"
+		}
 	} else {
-		v.rankChartID = ""
+		v.rankSourceID = sourceID
+		if src, ok := v.findVisibleHomeSource(sourceID); ok && len(src.Charts) > 0 {
+			v.rankChartID = src.Charts[0].ID
+		} else {
+			v.rankChartID = ""
+		}
 	}
 	v.syncRankTabFromChartID(v.rankChartID)
 	v.loadRankChart(false)
@@ -387,19 +394,26 @@ func (v *View) buildHomeLists() (hero, spread, table, stream, ranked []magBook) 
 	var rankPool []magBook
 	chartLive := false
 	switch {
+	case v.isUnifiedRankMode() && len(v.rankUnifiedBooks) > 0:
+		chartLive = true
+		for i, mb := range v.rankUnifiedBooks {
+			rankPool = append(rankPool, mergedToMag(mb, i))
+		}
 	case len(v.rankChartBooks) > 0:
 		chartLive = true
 		for i, sb := range v.rankChartBooks {
 			rankPool = append(rankPool, v.magForSwimlaneBook(sb, i))
 		}
 	case v.multiSourceActive():
-		if src, ok := v.activeRankSource(); ok {
-			for _, lane := range v.homeAgg.Swimlanes {
-				if lane.SourceID == src.ID && len(lane.Books) > 0 {
-					for i, sb := range lane.Books {
-						rankPool = append(rankPool, v.magForSwimlaneBook(sb, i))
+		if !v.isUnifiedRankMode() {
+			if src, ok := v.activeRankSource(); ok {
+				for _, lane := range v.homeAgg.Swimlanes {
+					if lane.SourceID == src.ID && len(lane.Books) > 0 {
+						for i, sb := range lane.Books {
+							rankPool = append(rankPool, v.magForSwimlaneBook(sb, i))
+						}
+						break
 					}
-					break
 				}
 			}
 		}
@@ -513,13 +527,19 @@ func (v *View) magPrimaryCTA(m magBook) (label, ic string, fn func()) {
 			label = "开始阅读"
 		}
 	} else if m.isRemote() {
-		sb := *m.Source
-		fn = func() { v.acquireSourceBook(sb) }
-		ic = "download"
-		if v.isAcquiring(sb.SourceID, sb.BookURL) {
-			label = "下载中…"
+		if dl := v.downloadableAlts(m); len(dl) > 0 {
+			sb := dl[0]
+			fn = func() { v.acquireSourceBook(sb) }
+			ic = "download"
+			if v.isAcquiring(sb.SourceID, sb.BookURL) {
+				label = "下载中…"
+			} else {
+				label = "下载"
+			}
 		} else {
-			label = "下载"
+			label = "查找线路"
+			ic = "compass"
+			fn = func() { v.openMagBook(m) }
 		}
 	}
 	return
@@ -2223,6 +2243,7 @@ func (v *View) homeRankingRail(ranked []magBook, railBg s.Color, scrollable bool
 	p := v.pal
 	pl, hasZlib := v.zlibraryPlugin()
 	multi := v.multiSourceActive()
+	unifiedMode := v.isUnifiedRankMode()
 	visSources := v.visibleHomeSources()
 	activeSrc, hasActiveSrc := v.activeRankSource()
 
@@ -2233,6 +2254,8 @@ func (v *View) homeRankingRail(ranked []magBook, railBg s.Color, scrollable bool
 		rankTitle = "出版 · 排行榜"
 	} else if v.homeChannel == "webnovel" {
 		rankTitle = "网文 · 排行榜"
+	} else if unifiedMode {
+		rankTitle = "综合排行榜"
 	}
 
 	hoverBg := p.Base.Alpha(.85)
@@ -2241,28 +2264,10 @@ func (v *View) homeRankingRail(ranked []magBook, railBg s.Color, scrollable bool
 	}
 
 	ui.Column().Style(wide, grow, s.MinHeight(0), s.Background(railBg)).Children(func() {
-		// Header Row 1: Title + optional source cycle pill (4+ sources) + optional 总榜 / refresh
+		// Header Row 1: Title + optional 总榜 / refresh
 		ui.Row().DragWindow().Style(wide, s.Padding(18, 18, 10, 18), middle, s.Gap(6)).Children(func() {
 			txt(rankTitle, 15.5, p.Ink).Style(s.FontWeight(s.Semibold))
 			ui.Spacer()
-			if multi && len(visSources) > 3 && hasActiveSrc {
-				action("切换榜单书源 "+activeSrc.Name, func() {
-					nextIdx := 0
-					for i, src := range visSources {
-						if src.ID == activeSrc.ID {
-							nextIdx = (i + 1) % len(visSources)
-							break
-						}
-					}
-					v.selectRankSource(visSources[nextIdx].ID)
-				}).Style(
-					s.Height(24), s.PaddingX(8), s.Radius(12), middle, s.Gap(4),
-					s.Background(p.Accent.Alpha(.12)), s.Hover(s.Background(p.Accent.Alpha(.20))),
-				).Children(func() {
-					txt(activeSrc.Name, 11, p.AccentInk).Style(s.FontWeight(s.Semibold))
-					v.icon("chevron-down", 10.5, p.AccentInk)
-				})
-			}
 			if v.homeCategory != "" || v.homeChannel != "" {
 				action("全部总榜", func() { v.selectHomeChannel("") }).Style(
 					s.Height(24), s.PaddingX(8), s.Radius(12), middle,
@@ -2281,12 +2286,27 @@ func (v *View) homeRankingRail(ranked []magBook, railBg s.Color, scrollable bool
 			}
 		})
 
-		// Multi-source inline 1-click source switcher when 2–3 home sources exist
-		if multi && len(visSources) <= 3 {
+		// Multi-source 1-click source switcher: 综合 (Weighted Fusion) + individual sources
+		if multi {
 			ui.Row().Style(wide, s.Padding(0, 18, 8, 18), middle, s.Gap(6), s.Wrap(true)).Children(func() {
+				uFg, uBg := p.Muted, s.Transparent
+				uW := s.Medium
+				if unifiedMode {
+					uFg = p.AccentInk
+					uBg = p.Accent.Alpha(.12)
+					uW = s.Semibold
+				}
+				action("榜单书源 综合", func() { v.selectRankSource(unifiedRankSourceID) }).Style(
+					s.Height(24), s.PaddingX(9), s.Radius(12), middle,
+					s.Background(uBg),
+					s.Hover(s.Background(hoverBg)),
+				).Children(func() {
+					txt("综合", 11.5, uFg).Style(s.FontWeight(uW))
+				})
+
 				for _, item := range visSources {
 					src := item
-					active := hasActiveSrc && activeSrc.ID == src.ID
+					active := !unifiedMode && hasActiveSrc && activeSrc.ID == src.ID
 					fg, bg := p.Muted, s.Transparent
 					w := s.Medium
 					if active {
@@ -2373,7 +2393,7 @@ func (v *View) homeRankingRail(ranked []magBook, railBg s.Color, scrollable bool
 		line(p)
 
 		// Quiet 1-line Z-Library companion link (no heavy box)
-		showZlibChip := hasZlib && (!multi || (hasActiveSrc && activeSrc.ID == zlibraryPluginID))
+		showZlibChip := hasZlib && (!multi || (!unifiedMode && hasActiveSrc && activeSrc.ID == zlibraryPluginID))
 		if showZlibChip {
 			statusText := "Z-Library 插件已安装 · 登录同步热榜"
 			btnText := "登录"
@@ -2446,7 +2466,15 @@ func (v *View) homeRankingRail(ranked []magBook, railBg s.Color, scrollable bool
 						})
 						ui.Column().Style(s.Align(s.End), s.Gap(2), s.NoShrink(true)).Children(func() {
 							txt(m.Score, 11.5, p.Ink).Style(s.Font(design.Roman), s.FontWeight(s.Semibold))
-							txt(m.Format, 10, p.Subtle).Style(s.Font(design.Roman))
+							subRight := m.Format
+							subCol := p.Subtle
+							if len(m.ChartSources) >= 2 {
+								subRight = fmt.Sprintf("%d 榜融合", len(m.ChartSources))
+								subCol = p.AccentInk
+							} else if unifiedMode && m.SourceName != "" {
+								subRight = m.SourceName
+							}
+							txt(subRight, 10, subCol).Style(s.Font(design.Roman))
 						})
 					})
 				}

@@ -93,16 +93,36 @@ func Seed(a *service.App, dir string) error {
 	return nil
 }
 
-// EnsureBundledPlugins installs or upgrades the embedded Z-Library content-source
-// plugin into the local library while preserving existing user data and flags.
+// EnsureBundledPlugins installs or upgrades every embedded official plugin
+// (Z-Library and built-in public chart discovery plugins) while preserving
+// existing user data, encrypted secrets, visibility flags, and chart weights.
 func EnsureBundledPlugins(a *service.App, dir string) error {
-	tmp, err := os.MkdirTemp(dir, "bundled-zlibrary-")
+	for _, bp := range noctuaplugins.Bundled {
+		if err := ensureBundledPlugin(a, dir, bp); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// EnsureBundledPlugin installs or upgrades a single embedded official plugin by ID.
+func EnsureBundledPlugin(a *service.App, dir, id string) error {
+	for _, bp := range noctuaplugins.Bundled {
+		if bp.ID == id {
+			return ensureBundledPlugin(a, dir, bp)
+		}
+	}
+	return os.ErrNotExist
+}
+
+func ensureBundledPlugin(a *service.App, dir string, bp noctuaplugins.BundledPlugin) error {
+	tmp, err := os.MkdirTemp(dir, "bundled-"+bp.Dir+"-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	for _, name := range []string{"plugin.json", "main.js"} {
-		raw, err := noctuaplugins.ZLibrary.ReadFile("zlibrary/" + name)
+	for _, name := range bp.Files {
+		raw, err := bp.FS.ReadFile(bp.Dir + "/" + name)
 		if err != nil {
 			return err
 		}
@@ -123,22 +143,22 @@ func EnsureBundledPlugins(a *service.App, dir string) error {
 		_ = json.Unmarshal(rawManifest, &bundledManifest)
 	}
 
-	if existing, err := a.Plugins.Get("noctua.zlibrary"); err == nil {
+	if existing, err := a.Plugins.Get(bp.ID); err == nil {
 		// Already up to date with the bundled manifest.
-		if existing.SupportsAuth &&
-			strings.EqualFold(existing.Manifest.SHA256, bundledManifest.SHA256) &&
+		if strings.EqualFold(existing.Manifest.SHA256, bundledManifest.SHA256) &&
 			existing.Manifest.Version == bundledManifest.Version {
 			return nil
 		}
-		// Upgrade bundled plugin in-place while preserving data/, encrypted secrets, and user toggles.
+		// Upgrade bundled plugin in-place while preserving data/, encrypted secrets, and user preferences.
 		prevEnabled := existing.Enabled
 		prevShow := existing.ShowOnHome
-		backupDir, err := os.MkdirTemp(dir, "zlibrary-data-bak-")
+		prevWeight := existing.ChartWeight
+		backupDir, err := os.MkdirTemp(dir, bp.Dir+"-data-bak-")
 		if err != nil {
 			return err
 		}
 		defer os.RemoveAll(backupDir)
-		pluginRoot := filepath.Join(dir, "plugins", "noctua.zlibrary")
+		pluginRoot := filepath.Join(dir, "plugins", bp.ID)
 		dataDir := filepath.Join(pluginRoot, "data")
 		secretsPath := filepath.Join(pluginRoot, ".secrets.enc")
 		var savedSecrets []byte
@@ -154,7 +174,7 @@ func EnsureBundledPlugins(a *service.App, dir string) error {
 				}
 			}
 		}
-		if err := a.UninstallPlugin("noctua.zlibrary"); err != nil {
+		if err := a.UninstallPlugin(bp.ID); err != nil {
 			return err
 		}
 		if _, err := a.InstallPlugin(context.Background(), plugin.InstallRequest{Path: tmp, SHA256: hash}); err != nil {
@@ -173,10 +193,13 @@ func EnsureBundledPlugins(a *service.App, dir string) error {
 			}
 		}
 		if !prevEnabled {
-			_, _ = a.SetPluginEnabled("noctua.zlibrary", false)
+			_, _ = a.SetPluginEnabled(bp.ID, false)
 		}
 		if !prevShow {
-			_, _ = a.SetPluginShowOnHome("noctua.zlibrary", false)
+			_, _ = a.SetPluginShowOnHome(bp.ID, false)
+		}
+		if prevWeight > 0 {
+			_, _ = a.SetPluginChartWeight(bp.ID, prevWeight)
 		}
 		return nil
 	}

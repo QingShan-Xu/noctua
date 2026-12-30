@@ -192,7 +192,7 @@ my-source-plugin/
       ├── .secrets.enc      # 宿主加密密钥库（0600，对插件 /data 不可见）
       └── state.json        # { enabled, show_on_home, installed_at, sha256 }
   ```
-- **启停、首页治理与内置插件**：启用 `content_source` 自动注册至 `core/source.Manager`；停用保留数据与密钥；卸载彻底删除目录与密钥。`show_on_home` 控制是否参与首页/书库聚合（详见 [多书源发现与聚合架构](multi-source-architecture.md)）。内置 Z-Library 插件位于 `plugins/noctua/zlibrary/`，经 `plugins/noctua/embed.go` 内嵌并在桌面端启动时由 `apps/client/app/seed.go` 自动安装。
+- **启停、首页治理与内置插件**：启用 `content_source` 自动注册至 `core/source.Manager`；停用保留数据与密钥；卸载彻底删除目录与密钥。`show_on_home` 与 `chart_weight` 控制是否参与首页/综合榜权重融合（详见 [多书源发现与聚合架构](multi-source-architecture.md)）。官方内置插件位于 `plugins/noctua/`（包含 `zlibrary` 下载线路插件与 `weread-charts`、`douban-charts`、`apple-books-charts`、`openlibrary-charts` 四个免登录榜单发现插件），经 `plugins/noctua/embed.go` 内嵌并在桌面端启动时由 `apps/client/app/seed.go` 自动安装升级。
 
 ---
 

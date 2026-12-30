@@ -19,39 +19,44 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-const zlibraryPluginID = "noctua.zlibrary"
+const (
+	zlibraryPluginID    = "noctua.zlibrary"
+	unifiedRankSourceID = "unified"
+)
 
 // magBook unifies local library editions, live Z-Library catalog books, and
 // curated literary magazine entries for the scrollable editorial Home feed.
 type magBook struct {
-	Key         string
-	Title       string
-	Subtitle    string
-	Author      string
-	ISBN        string
-	CoverQuery  string
-	Channel     string // "publish" or "webnovel"
-	Category    string
-	Theme       string
-	Motif       string
-	Format      string
-	Year        string
-	Size        string
-	ReadTime    string
-	Score       string
-	Badge       string
-	Headline    string
-	EditorNote  string
-	Description string
-	PullQuote   string
-	AmbientHex  string
-	AccentHex   string
-	CoverURL    string
-	SearchQuery string
-	SourceName  string
-	Local       *model.Book
-	Source      *model.SourceBook
-	Alts        []model.SourceBook
+	Key          string
+	Title        string
+	Subtitle     string
+	Author       string
+	ISBN         string
+	CoverQuery   string
+	Channel      string // "publish" or "webnovel"
+	Category     string
+	Theme        string
+	Motif        string
+	Format       string
+	Year         string
+	Size         string
+	ReadTime     string
+	Score        string
+	Badge        string
+	Headline     string
+	EditorNote   string
+	Description  string
+	PullQuote    string
+	AmbientHex   string
+	AccentHex    string
+	CoverURL     string
+	SearchQuery  string
+	SourceName   string
+	FusionScore  float64
+	ChartSources []model.ChartRankSource
+	Local        *model.Book
+	Source       *model.SourceBook
+	Alts         []model.SourceBook
 }
 
 func (m magBook) isLocal() bool  { return m.Local != nil }
@@ -120,12 +125,19 @@ func (v *View) findVisibleHomeSource(id string) (model.HomeSourceInfo, bool) {
 	return model.HomeSourceInfo{}, false
 }
 
+func (v *View) isUnifiedRankMode() bool {
+	if !v.multiSourceActive() {
+		return false
+	}
+	return v.rankSourceID == "" || v.rankSourceID == unifiedRankSourceID
+}
+
 func (v *View) activeRankSource() (model.HomeSourceInfo, bool) {
 	vis := v.visibleHomeSources()
 	if len(vis) == 0 {
 		return model.HomeSourceInfo{}, false
 	}
-	if v.rankSourceID != "" {
+	if v.rankSourceID != "" && v.rankSourceID != unifiedRankSourceID {
 		for _, src := range vis {
 			if src.ID == v.rankSourceID {
 				return src, true
@@ -133,6 +145,62 @@ func (v *View) activeRankSource() (model.HomeSourceInfo, bool) {
 		}
 	}
 	return vis[0], true
+}
+
+func (v *View) canDownloadSource(sourceID string) bool {
+	if sourceID == "" {
+		return false
+	}
+	for _, src := range v.homeSources {
+		if src.ID == sourceID {
+			return !src.ChartOnly
+		}
+	}
+	for _, pl := range v.Plugins {
+		if pl.Manifest.ID == sourceID {
+			if len(pl.Methods) == 0 {
+				return true
+			}
+			return slices.Contains(pl.Methods, "download") || slices.Contains(pl.Methods, "getTOC") || slices.Contains(pl.Methods, "search")
+		}
+	}
+	return true
+}
+
+func (v *View) downloadableAlts(m magBook) []model.SourceBook {
+	var out []model.SourceBook
+	seen := make(map[string]bool)
+	add := func(sb model.SourceBook) {
+		if sb.BookURL == "" || !v.canDownloadSource(sb.SourceID) {
+			return
+		}
+		key := sb.SourceID + "\x00" + sb.BookURL
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, sb)
+	}
+	for _, alt := range m.Alts {
+		add(alt)
+	}
+	if m.Source != nil {
+		add(*m.Source)
+	}
+	if v.magRoutes != nil && v.magRoutesKey == magRouteKey(m) {
+		for _, r := range v.magRoutes.Routes {
+			add(r)
+		}
+	}
+	return out
+}
+
+func (v *View) hasDownloadableSource(m magBook) bool {
+	return len(v.downloadableAlts(m)) > 0
+}
+
+func magRouteKey(m magBook) string {
+	return strings.TrimSpace(m.Title) + "|" + strings.TrimSpace(m.Author) + "|" + strings.TrimSpace(m.ISBN)
 }
 
 func defaultRankCharts() []model.SourceChart {
@@ -145,7 +213,7 @@ func defaultRankCharts() []model.SourceChart {
 }
 
 func (v *View) activeRankCharts() []model.SourceChart {
-	if !v.multiSourceActive() {
+	if !v.multiSourceActive() || v.isUnifiedRankMode() {
 		return defaultRankCharts()
 	}
 	src, ok := v.activeRankSource()
@@ -189,7 +257,7 @@ func (v *View) enabledExternalSourceCount() int {
 	if len(v.homeSources) > 0 {
 		n := 0
 		for _, s := range v.homeSources {
-			if s.Enabled {
+			if s.Enabled && !s.ChartOnly {
 				n++
 			}
 		}
@@ -198,7 +266,9 @@ func (v *View) enabledExternalSourceCount() int {
 	n := 0
 	for _, pl := range v.Plugins {
 		if pl.Enabled && slices.Contains(pl.Manifest.Capabilities, model.PluginCapContentSource) {
-			n++
+			if len(pl.Methods) == 0 || slices.Contains(pl.Methods, "search") {
+				n++
+			}
 		}
 	}
 	for _, src := range v.Sources {
@@ -245,15 +315,14 @@ func (v *View) loadHomeSources() {
 				}
 			}
 			if len(vis) >= 2 {
-				src, ok := v.findVisibleHomeSource(v.rankSourceID)
-				if !ok {
-					src = vis[0]
-					v.rankSourceID = src.ID
-					if len(src.Charts) > 0 {
-						v.rankChartID = src.Charts[0].ID
-					} else {
-						v.rankChartID = ""
+				if v.rankSourceID == "" || v.rankSourceID == unifiedRankSourceID {
+					v.rankSourceID = unifiedRankSourceID
+					if v.rankChartID == "" {
+						v.rankChartID = "popular"
 					}
+				} else if src, ok := v.findVisibleHomeSource(v.rankSourceID); !ok {
+					v.rankSourceID = unifiedRankSourceID
+					v.rankChartID = "popular"
 				} else if v.rankChartID == "" && len(src.Charts) > 0 {
 					v.rankChartID = src.Charts[0].ID
 				}
@@ -263,6 +332,7 @@ func (v *View) loadHomeSources() {
 				v.sourceFeedBooks = nil
 				v.sourceFeedKey = ""
 				v.rankChartBooks = nil
+				v.rankUnifiedBooks = nil
 				v.rankChartKey = ""
 			}
 			if !v.shouldLoadHomeAggregate() {
@@ -320,18 +390,45 @@ func (v *View) loadRankChart(force bool) {
 	if v.Client == nil || v.Context == nil || !v.multiSourceActive() {
 		return
 	}
+	chartID := v.effectiveRankChartID()
+	cat := v.homeCategory
+	if v.isUnifiedRankMode() {
+		key := unifiedRankSourceID + "|" + chartID + "|" + cat
+		if !force && v.rankChartKey == key && len(v.rankUnifiedBooks) > 0 {
+			return
+		}
+		v.rankChartKey = key
+		v.rankChartBooks = nil
+		v.rankUnifiedBooks = nil
+		post := v.Context.Post
+		v.jobs.Go(func() {
+			res, err := v.Client.DiscoverUnifiedChart(v.ctx, chartID, cat, 1)
+			if v.ctx.Err() != nil {
+				return
+			}
+			post(func() {
+				if v.ctx.Err() != nil || v.rankChartKey != key {
+					return
+				}
+				if err == nil {
+					v.rankUnifiedBooks = res.Merged
+				}
+				v.changed()
+			})
+		})
+		return
+	}
 	src, ok := v.activeRankSource()
 	if !ok {
 		return
 	}
-	chartID := v.effectiveRankChartID()
-	cat := v.homeCategory
 	key := src.ID + "|" + chartID + "|" + cat
 	if !force && v.rankChartKey == key && len(v.rankChartBooks) > 0 {
 		return
 	}
 	v.rankChartKey = key
 	v.rankChartBooks = nil
+	v.rankUnifiedBooks = nil
 	post := v.Context.Post
 	v.jobs.Go(func() {
 		books, err := v.Client.DiscoverSourceChart(v.ctx, src.ID, chartID, cat, 1)
@@ -790,7 +887,11 @@ func sourceToMag(sb model.SourceBook, idx int) magBook {
 	pair := palettes[idx%len(palettes)]
 	fmtStr := strings.ToUpper(strings.TrimSpace(sb.Format))
 	if fmtStr == "" {
-		fmtStr = "EPUB"
+		if sb.DownloadURL == "" && sb.TOCURL == "" {
+			fmtStr = "榜单"
+		} else {
+			fmtStr = "EPUB"
+		}
 	}
 	author := strings.Join(sb.Authors, " · ")
 	if author == "" {
@@ -826,6 +927,8 @@ func sourceToMag(sb model.SourceBook, idx int) magBook {
 	if desc == "" {
 		if srcName == "Z-Library" {
 			desc = "来自 Z-Library 插件的实时推荐书目，支持一键下载入库并用原生 GPU 阅读器排版阅读。"
+		} else if sb.Format == "" && sb.DownloadURL == "" && sb.TOCURL == "" {
+			desc = fmt.Sprintf("来自 %s 的实时榜单书目，点开后将自动匹配已安装的可用下载线路。", srcName)
 		} else {
 			desc = fmt.Sprintf("来自 %s 的实时书目，支持下载或导入阅读。", srcName)
 		}
@@ -873,11 +976,17 @@ func mergedToMag(mb model.MergedBook, idx int) magBook {
 	if len(mb.Sources) > 0 {
 		m.Alts = slices.Clone(mb.Sources)
 	}
+	m.FusionScore = mb.FusionScore
+	if len(mb.ChartSources) > 0 {
+		m.ChartSources = slices.Clone(mb.ChartSources)
+	}
 	m.SourceName = sourceBookDisplayName(mb.Primary)
 	if mb.Key != "" {
 		m.Key = "merged:" + mb.Key
 	}
-	if len(m.Alts) > 1 {
+	if len(mb.ChartSources) > 1 {
+		m.Badge = fmt.Sprintf("%d 榜融合", len(mb.ChartSources))
+	} else if len(m.Alts) > 1 {
 		m.Badge = fmt.Sprintf("%s · %d 源", m.SourceName, len(m.Alts))
 	}
 	return m
@@ -930,6 +1039,38 @@ func (v *View) drawMagJacket(m magBook, w, h, radius float32, bm *ui.Bitmap, int
 	})
 }
 
+func (v *View) loadBookRoutes(m magBook) {
+	if v.Client == nil || v.Context == nil {
+		return
+	}
+	key := magRouteKey(m)
+	if strings.TrimSpace(m.Title) == "" && strings.TrimSpace(m.ISBN) == "" {
+		return
+	}
+	v.magRoutes = nil
+	v.magRoutesKey = key
+	v.magRoutesLoading = true
+	v.changed()
+	post := v.Context.Post
+	title, author, isbn := m.Title, m.Author, m.ISBN
+	v.jobs.Go(func() {
+		res, err := v.Client.ResolveBookRoutes(v.ctx, title, author, isbn)
+		if v.ctx.Err() != nil {
+			return
+		}
+		post(func() {
+			if v.ctx.Err() != nil || v.magRoutesKey != key {
+				return
+			}
+			v.magRoutesLoading = false
+			if err == nil {
+				v.magRoutes = &res
+			}
+			v.changed()
+		})
+	})
+}
+
 func (v *View) openMagBook(m magBook) {
 	if m.Local != nil {
 		b := *m.Local
@@ -941,14 +1082,17 @@ func (v *View) openMagBook(m magBook) {
 	v.magDetail = &copyM
 	v.magSearchHits = nil
 	v.magSearching = false
+	v.magRoutes = nil
+	v.magRoutesKey = ""
+	v.magRoutesLoading = false
 	v.changed()
-	if m.Source == nil && v.zlibLoggedIn && m.SearchQuery != "" {
-		v.searchZLibraryForDetail(m.SearchQuery)
+	if !v.hasDownloadableSource(copyM) {
+		v.loadBookRoutes(copyM)
 	}
 }
 
 func (v *View) magDetails(initial magBook) {
-	v.sheet(440, func() {
+	v.sheet(460, func() {
 		ui.Dynamic(func() {
 			v.dirty.Get()
 			v.syncLayoutAndPal()
@@ -969,9 +1113,36 @@ func (v *View) magDetails(initial magBook) {
 						kicker(m.Badge+"  ·  "+m.Category, p.AccentInk)
 						txt(m.Title, 22, p.Ink).Style(wide, s.Font(design.Serif), s.FontWeight(s.Semibold))
 						txt(m.Author, 13.5, p.Muted).Style(wide)
-						txt(fmt.Sprintf("%s  ·  %s  ·  %s", m.Format, m.Size, m.Score), 12, p.Muted)
+						metaParts := make([]string, 0, 3)
+						if m.Score != "" && m.Score != m.Format {
+							metaParts = append(metaParts, m.Score)
+						}
+						if m.Size != "" && m.Size != m.Format {
+							metaParts = append(metaParts, m.Size)
+						}
+						if m.ISBN != "" {
+							metaParts = append(metaParts, "ISBN "+m.ISBN)
+						} else if m.Format != "" && v.hasDownloadableSource(m) {
+							metaParts = append(metaParts, m.Format)
+						}
+						if len(metaParts) > 0 {
+							txt(strings.Join(metaParts, "  ·  "), 12, p.Muted)
+						}
 					})
 				})
+
+				if len(m.ChartSources) > 0 {
+					ui.Column().Style(wide, s.Gap(6)).Children(func() {
+						kicker("上榜来源 · 权重融合", p.Muted)
+						ui.Row().Style(wide, middle, s.Gap(6), s.Wrap(true)).Children(func() {
+							for _, cs := range m.ChartSources {
+								label := fmt.Sprintf("%s #%d · %.2gx", cs.SourceName, cs.Rank, cs.Weight)
+								pillBadge(label, 11, 24, 9, p.Layer, p.Ink, s.BorderWidth(1), s.BorderColor(p.Line))
+							}
+						})
+					})
+				}
+
 				if m.PullQuote != "" && m.PullQuote != m.Description {
 					barCol := m.ambientColor().Alpha(.80)
 					if p.Dark {
@@ -986,14 +1157,29 @@ func (v *View) magDetails(initial magBook) {
 					ui.Text(m.Description).Style(wide, s.FontSize(13.5), s.TextColor(p.Muted), s.LineHeight(1.68))
 				}
 
-				if len(m.Alts) > 1 {
-					if m.isRemote() {
-						sb := *m.Source
-						busy := v.isAcquiring(sb.SourceID, sb.BookURL)
-						label := "下载"
-						if busy {
-							label = "下载中…"
-						}
+				dlRoutes := v.downloadableAlts(m)
+				hasLocal := v.magRoutes != nil && v.magRoutesKey == magRouteKey(m) && v.magRoutes.Local != nil
+				var authHints []model.RouteSourceHint
+				if v.magRoutes != nil && v.magRoutesKey == magRouteKey(m) {
+					authHints = v.magRoutes.AuthNeeded
+				}
+
+				if hasLocal {
+					lb := *v.magRoutes.Local
+					v.button("已在本地书库 · 开始阅读", "book-open", true, func() {
+						v.magDetail = nil
+						v.Open(lb, nil)
+					})
+				}
+
+				if len(dlRoutes) >= 1 {
+					sb := dlRoutes[0]
+					busy := v.isAcquiring(sb.SourceID, sb.BookURL)
+					label := "下载"
+					if busy {
+						label = "下载中…"
+					}
+					if !hasLocal {
 						v.button(label, "download", true, func() {
 							if !busy {
 								v.acquireSourceBook(sb)
@@ -1001,9 +1187,17 @@ func (v *View) magDetails(initial magBook) {
 						})
 					}
 					line(p)
-					kicker(fmt.Sprintf("可用书源 (%d)", len(m.Alts)), p.Muted)
+					ui.Row().Style(wide, middle).Children(func() {
+						kicker(fmt.Sprintf("可用书源 (%d)", len(dlRoutes)), p.Muted)
+						ui.Spacer()
+						if v.magRoutes == nil && !v.magRoutesLoading {
+							v.compactButton("匹配更多线路", "compass", false, func() {
+								v.loadBookRoutes(m)
+							})
+						}
+					})
 					ui.Column().Style(wide, s.Gap(8)).Children(func() {
-						for _, alt := range m.Alts {
+						for _, alt := range dlRoutes {
 							a := alt
 							busy := v.isAcquiring(a.SourceID, a.BookURL)
 							btnLabel := "下载"
@@ -1038,70 +1232,75 @@ func (v *View) magDetails(initial magBook) {
 							})
 						}
 					})
-				} else if m.isRemote() {
-					sb := *m.Source
-					busy := v.isAcquiring(sb.SourceID, sb.BookURL)
-					label := "下载"
-					if busy {
-						label = "下载中…"
-					}
-					v.button(label, "download", true, func() {
-						if !busy {
-							v.acquireSourceBook(sb)
-						}
-					})
-				} else if v.zlibLoggedIn {
-					v.button("在 Z-Library 中查找此书", "search", true, func() {
-						v.searchZLibraryForDetail(m.SearchQuery)
-					})
-					if v.magSearching {
-						txt("正在通过 Z-Library 插件检索可用版本…", 12.5, p.Muted)
-					} else if len(v.magSearchHits) > 0 {
-						line(p)
-						kicker(fmt.Sprintf("Z-Library 可下载版本 (%d)", len(v.magSearchHits)), p.Muted)
+					if len(authHints) > 0 {
 						ui.Column().Style(wide, s.Gap(8)).Children(func() {
-							for _, hit := range v.magSearchHits[:min(6, len(v.magSearchHits))] {
-								h := hit
-								busy := v.zlibAcquiring == h.BookURL
-								btnLabel := "下载"
-								if busy {
-									btnLabel = "下载中…"
+							for _, hint := range authHints {
+								if !hint.NeedsAuth {
+									continue
 								}
-								ui.Row().Style(wide, s.Padding(10, 0), middle, s.Gap(10)).Children(func() {
+								h := hint
+								ui.Row().Style(
+									wide, s.Padding(8, 12), s.Radius(10), middle, s.Gap(10),
+									s.Background(p.Layer.Alpha(.65)), s.BorderWidth(1), s.BorderColor(p.Line),
+								).Children(func() {
 									ui.Column().Style(grow, s.Gap(2)).Children(func() {
-										txt(h.Title, 13.5, p.Ink).Style(wide, s.Font(design.Serif), s.FontWeight(s.Semibold))
-										txt(strings.Join(h.Authors, " · ")+"  ·  "+strings.ToUpper(h.Format)+"  "+h.WordCount, 11.5, p.Muted).Style(wide)
+										txt(h.SourceName+" · 需登录解锁此线路", 12, p.Muted).Style(wide)
 									})
-									v.compactButton(btnLabel, "download", true, func() {
-										if !busy {
-											v.acquireZLibraryBook(h.BookURL, h.Title)
-										}
+									v.compactButton("前往登录", "arrow-right", false, func() {
+										v.magDetail = nil
+										v.OpenSettings(0)
 									})
 								})
-								line(p)
 							}
 						})
 					}
-				} else if _, hasZlib := v.zlibraryPlugin(); hasZlib {
-					line(p)
-					ui.Column().Style(wide, s.Gap(10)).Children(func() {
-						kicker("Z-LIBRARY 插件已安装", p.AccentInk)
-						ui.Text("登录你的 Z-Library 账号后，书库与首页会自动同步推荐书单与热榜，并支持一键下载 EPUB/PDF 直接入库阅读。").Style(wide, s.FontSize(12.5), s.TextColor(p.Muted), s.LineHeight(1.55))
-						v.button("前往设置登录 Z-Library", "arrow-right", true, func() {
-							v.magDetail = nil
-							v.OpenSettings(0)
-						})
-					})
 				} else {
 					line(p)
-					ui.Column().Style(wide, s.Gap(10)).Children(func() {
-						kicker("尚未安装书源插件", p.Muted)
-						ui.Text("安装书源插件后，支持直接检索可用版本并一键下载 EPUB/PDF 入库阅读。").Style(wide, s.FontSize(12.5), s.TextColor(p.Muted), s.LineHeight(1.55))
-						v.button("前往设置安装插件", "plus", true, func() {
-							v.magDetail = nil
-							v.OpenSettings(0)
-						})
+					ui.Row().Style(wide, middle).Children(func() {
+						kicker("可用线路", p.Muted)
+						ui.Spacer()
+						if !v.magRoutesLoading {
+							v.compactButton("重新匹配", "sync", false, func() { v.loadBookRoutes(m) })
+						}
 					})
+					if v.magRoutesLoading {
+						txt("正在从已安装书源匹配可用线路…", 12.5, p.Muted)
+					} else if len(authHints) > 0 {
+						ui.Column().Style(wide, s.Gap(8)).Children(func() {
+							for _, hint := range authHints {
+								h := hint
+								ui.Row().Style(
+									wide, s.Padding(10, 12), s.Radius(10), middle, s.Gap(10),
+									s.Background(p.Layer), s.BorderWidth(1), s.BorderColor(p.Line),
+								).Children(func() {
+									ui.Column().Style(grow, s.Gap(2)).Children(func() {
+										txt(h.SourceName, 13.5, p.Ink).Style(wide, s.FontWeight(s.Semibold))
+										sub := "登录后即可在此获取此书的下载线路"
+										if !h.NeedsAuth && h.Error != "" {
+											sub = "该线路暂时不可用"
+										}
+										txt(sub, 11.5, p.Muted).Style(wide)
+									})
+									if h.NeedsAuth {
+										v.compactButton("前往登录", "arrow-right", true, func() {
+											v.magDetail = nil
+											v.OpenSettings(0)
+										})
+									}
+								})
+							}
+						})
+					} else if v.magRoutes != nil && v.magRoutes.SearchableCount > 0 {
+						txt(fmt.Sprintf("已搜索 %d 个书源线路，暂未匹配到此书的直接版本。", v.magRoutes.SearchableCount), 12.5, p.Muted).Style(wide)
+					} else {
+						ui.Column().Style(wide, s.Gap(10)).Children(func() {
+							ui.Text("当前仅启用了排行榜发现源。安装或登录可下载书源插件（如 Z-Library、OPDS）后，点开任意榜单书籍都会自动匹配可用线路。").Style(wide, s.FontSize(12.5), s.TextColor(p.Muted), s.LineHeight(1.55))
+							v.button("前往设置配置书源线路", "plus", true, func() {
+								v.magDetail = nil
+								v.OpenSettings(0)
+							})
+						})
+					}
 				}
 			})
 		})

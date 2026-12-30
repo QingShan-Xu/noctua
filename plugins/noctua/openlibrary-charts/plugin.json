@@ -1,0 +1,18 @@
+{
+  "id": "noctua.openlibrary-charts",
+  "name": "Open Library 榜单",
+  "version": "1.0.0",
+  "description": "免登录端侧实时同步 Open Library 全球趋势榜与开放主题分类书目，附带 ISBN 与开放馆藏封面。",
+  "author": "Noctua",
+  "license": "MIT",
+  "capabilities": [
+    "content_source"
+  ],
+  "icon": "library",
+  "entrypoint": "main.js",
+  "permissions": [
+    "network:https",
+    "storage:plugin"
+  ],
+  "sha256": "051f24bc8867f71b4eb8ff019f34a2a4d23d6a6d9ab417e5ea9b319254638617"
+}

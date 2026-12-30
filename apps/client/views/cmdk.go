@@ -47,13 +47,15 @@ func (v *View) externalSourceScopeLabel() string {
 		return "全部书源"
 	}
 	for _, src := range v.homeSources {
-		if src.Enabled && src.Name != "" {
+		if src.Enabled && !src.ChartOnly && src.Name != "" {
 			return src.Name
 		}
 	}
 	for _, pl := range v.Plugins {
 		if pl.Enabled && slices.Contains(pl.Manifest.Capabilities, model.PluginCapContentSource) && pl.Manifest.Name != "" {
-			return pl.Manifest.Name
+			if len(pl.Methods) == 0 || slices.Contains(pl.Methods, "search") {
+				return pl.Manifest.Name
+			}
 		}
 	}
 	for _, src := range v.Sources {
@@ -67,7 +69,7 @@ func (v *View) externalSourceScopeLabel() string {
 func (v *View) canSearchExternalSources() bool {
 	if len(v.homeSources) > 0 {
 		for _, src := range v.homeSources {
-			if !src.Enabled {
+			if !src.Enabled || src.ChartOnly {
 				continue
 			}
 			if src.ID != zlibraryPluginID || v.zlibLoggedIn {
@@ -83,6 +85,9 @@ func (v *View) canSearchExternalSources() bool {
 	}
 	for _, pl := range v.Plugins {
 		if pl.Enabled && slices.Contains(pl.Manifest.Capabilities, model.PluginCapContentSource) {
+			if len(pl.Methods) > 0 && !slices.Contains(pl.Methods, "search") {
+				continue
+			}
 			if pl.Manifest.ID != zlibraryPluginID || v.zlibLoggedIn {
 				return true
 			}

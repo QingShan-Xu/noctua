@@ -23,14 +23,15 @@ func (s *api) pluginRoutes(m *http.ServeMux) {
 	m.HandleFunc("POST "+pluginBase+"/install", s.install)
 	m.HandleFunc("PATCH "+pluginBase+"/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Enabled    *bool `json:"enabled"`
-			ShowOnHome *bool `json:"show_on_home"`
+			Enabled     *bool    `json:"enabled"`
+			ShowOnHome  *bool    `json:"show_on_home"`
+			ChartWeight *float64 `json:"chart_weight"`
 		}
 		if !decode(w, r, &req) {
 			return
 		}
-		if req.Enabled == nil && req.ShowOnHome == nil {
-			problem(w, 400, "missing enabled or show_on_home")
+		if req.Enabled == nil && req.ShowOnHome == nil && req.ChartWeight == nil {
+			problem(w, 400, "missing enabled, show_on_home or chart_weight")
 			return
 		}
 		id := r.PathValue("id")
@@ -43,6 +44,9 @@ func (s *api) pluginRoutes(m *http.ServeMux) {
 		}
 		if err == nil && req.ShowOnHome != nil {
 			v, err = s.SetPluginShowOnHome(id, *req.ShowOnHome)
+		}
+		if err == nil && req.ChartWeight != nil {
+			v, err = s.SetPluginChartWeight(id, *req.ChartWeight)
 		}
 		respond(w, v, err)
 	})

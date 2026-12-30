@@ -331,8 +331,10 @@ func (m *Manager) runAggregated(
 				return call(pctx, p)
 			})
 			if err != nil {
-				lane.Error = err.Error()
-				lane.NeedsAuth = isAuthRequired(err)
+				if !errors.Is(err, ErrNoSearch) {
+					lane.Error = err.Error()
+					lane.NeedsAuth = isAuthRequired(err)
+				}
 			} else {
 				for j := range books {
 					if books[j].SourceID == "" {
@@ -369,11 +371,20 @@ func (m *Manager) runAggregated(
 // per-source timeout isolation. Pass nil sourceIDs to query all enabled sources,
 // or an explicit slice (including empty) to restrict to those IDs in order.
 func (m *Manager) DiscoverAggregated(ctx context.Context, sourceIDs []string, category string, page int, perSourceTimeout time.Duration) AggregateResult {
+	return m.DiscoverAggregatedWeighted(ctx, sourceIDs, nil, category, page, perSourceTimeout)
+}
+
+// DiscoverAggregatedWeighted behaves like DiscoverAggregated and ranks the
+// merged catalog using weighted chart fusion when weights are provided.
+func (m *Manager) DiscoverAggregatedWeighted(ctx context.Context, sourceIDs []string, weights map[string]float64, category string, page int, perSourceTimeout time.Duration) AggregateResult {
 	page = max(1, page)
 	providers := m.selectProviders(sourceIDs)
 	swimlanes, merged, errs := m.runAggregated(ctx, providers, perSourceTimeout, func(pctx context.Context, p Provider) ([]model.SourceBook, error) {
 		return DiscoverCategory(pctx, p, category, page)
 	})
+	if len(weights) > 0 {
+		merged = FuseSwimlanes(swimlanes, weights)
+	}
 	return AggregateResult{
 		Category:  category,
 		Page:      page,

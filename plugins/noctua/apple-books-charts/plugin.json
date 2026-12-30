@@ -1,0 +1,18 @@
+{
+  "id": "noctua.apple-books-charts",
+  "name": "Apple Books 榜单",
+  "version": "1.0.0",
+  "description": "免登录端侧实时同步 Apple Books 国际畅销榜与免费热榜，提供高清书封与分类发现。",
+  "author": "Noctua",
+  "license": "MIT",
+  "capabilities": [
+    "content_source"
+  ],
+  "icon": "compass",
+  "entrypoint": "main.js",
+  "permissions": [
+    "network:https",
+    "storage:plugin"
+  ],
+  "sha256": "b07f3b50653834cce423a26c1cb0215ef750a5e996e15a54cee5c992cd65a009"
+}

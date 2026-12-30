@@ -504,6 +504,13 @@ func (v *View) pluginCard(pl model.InstalledPlugin) {
 						ui.Box().Style(s.Size(6), s.Radius(3), s.Background(statusDot))
 						txt(statusLabel, 10.5, statusColor).Style(s.FontWeight(s.Semibold))
 					})
+					if slices.Contains(pl.Manifest.Capabilities, model.PluginCapContentSource) {
+						roleLabel := "书源线路"
+						if len(pl.Methods) > 0 && !slices.Contains(pl.Methods, "search") && !slices.Contains(pl.Methods, "download") {
+							roleLabel = "排行榜发现"
+						}
+						pillBadge(roleLabel, 10.5, 21, 8, p.Layer, p.Muted, s.BorderWidth(1), s.BorderColor(p.Line))
+					}
 				})
 				desc := pl.Manifest.Description
 				if id == zlibraryPluginID {
@@ -516,6 +523,26 @@ func (v *View) pluginCard(pl model.InstalledPlugin) {
 
 			ui.Row().Style(middle, s.Gap(6), s.NoShrink(true)).Children(func() {
 				if slices.Contains(pl.Manifest.Capabilities, model.PluginCapContentSource) {
+					w := model.ClampChartWeight(pl.ChartWeight)
+					cycleWeight := func() {
+						steps := []float64{0.5, 0.75, 1.0, 1.5, 2.0}
+						next := steps[0]
+						for _, stp := range steps {
+							if stp > w+0.05 {
+								next = stp
+								break
+							}
+						}
+						v.work(func(ctx context.Context) error {
+							_, err := v.Client.SetPluginChartWeight(ctx, id, next)
+							return err
+						}, func() {
+							v.Refresh()
+							v.loadHomeSources()
+							v.loadRankChart(true)
+						})
+					}
+					v.chip(fmt.Sprintf("权重 %.2gx", w), w > 1.0, cycleWeight)
 					v.chip("首页展示", pl.ShowOnHome, func() {
 						next := !pl.ShowOnHome
 						v.work(func(ctx context.Context) error {

@@ -2,8 +2,23 @@ package model
 
 import (
 	"encoding/json"
+	"math"
 	"strings"
 )
+
+// ClampChartWeight constrains a source's fusion weight to [0.1, 3.0] rounded to
+// two decimals, falling back to 1.0 when unset or non-finite.
+func ClampChartWeight(w float64) float64 {
+	if math.IsNaN(w) || math.IsInf(w, 0) || w <= 0 {
+		return 1.0
+	}
+	if w < 0.1 {
+		w = 0.1
+	} else if w > 3.0 {
+		w = 3.0
+	}
+	return math.Round(w*100) / 100
+}
 
 // SourceKind identifies the protocol behind a ContentSource.
 type SourceKind string
@@ -67,6 +82,41 @@ func (s *SourceConfig) SetShowOnHome(show bool) {
 	}
 }
 
+// ChartWeight returns the source's weighted fusion multiplier (default 1.0).
+func (s SourceConfig) ChartWeight() float64 {
+	if s.ConfigJSON == "" {
+		return 1.0
+	}
+	var cfg struct {
+		ChartWeight *float64 `json:"chart_weight"`
+	}
+	if err := json.Unmarshal([]byte(s.ConfigJSON), &cfg); err != nil || cfg.ChartWeight == nil {
+		return 1.0
+	}
+	return ClampChartWeight(*cfg.ChartWeight)
+}
+
+// SetChartWeight records the chart_weight preference inside ConfigJSON while
+// preserving all other existing JSON fields.
+func (s *SourceConfig) SetChartWeight(w float64) {
+	if s == nil {
+		return
+	}
+	obj := make(map[string]json.RawMessage)
+	if trimmed := strings.TrimSpace(s.ConfigJSON); trimmed != "" {
+		if err := json.Unmarshal([]byte(trimmed), &obj); err != nil || obj == nil {
+			obj = make(map[string]json.RawMessage)
+		}
+	}
+	clamped := ClampChartWeight(w)
+	if rawW, err := json.Marshal(clamped); err == nil {
+		obj["chart_weight"] = rawW
+	}
+	if raw, err := json.Marshal(obj); err == nil {
+		s.ConfigJSON = string(raw)
+	}
+}
+
 // SourceBook is a normalized search or discovery entry returned by any ContentSource.
 type SourceBook struct {
 	SourceID      string   `json:"source_id"`
@@ -102,23 +152,58 @@ type SourceChart struct {
 	Description string `json:"description,omitempty"`
 }
 
+// ChartRankSource attributes a book's placement on one upstream leaderboard.
+type ChartRankSource struct {
+	SourceID   string  `json:"source_id"`
+	SourceName string  `json:"source_name"`
+	Rank       int     `json:"rank"`
+	Weight     float64 `json:"weight"`
+}
+
 // MergedBook groups identical books returned across multiple content sources.
 type MergedBook struct {
-	Key     string       `json:"key"`
-	Primary SourceBook   `json:"primary"`
-	Sources []SourceBook `json:"sources"`
+	Key          string            `json:"key"`
+	Primary      SourceBook        `json:"primary"`
+	Sources      []SourceBook      `json:"sources"`
+	FusionScore  float64           `json:"fusion_score,omitempty"`
+	ChartSources []ChartRankSource `json:"chart_sources,omitempty"`
 }
 
 // HomeSourceInfo describes an enabled content source and its discovery surfaces.
 type HomeSourceInfo struct {
-	ID         string           `json:"id"`
-	Name       string           `json:"name"`
-	Kind       SourceKind       `json:"kind"`
-	Enabled    bool             `json:"enabled"`
-	ShowOnHome bool             `json:"show_on_home"`
-	Priority   int              `json:"priority"`
-	Charts     []SourceChart    `json:"charts,omitempty"`
-	Categories []SourceCategory `json:"categories,omitempty"`
+	ID          string           `json:"id"`
+	Name        string           `json:"name"`
+	Kind        SourceKind       `json:"kind"`
+	Enabled     bool             `json:"enabled"`
+	ShowOnHome  bool             `json:"show_on_home"`
+	Priority    int              `json:"priority"`
+	ChartWeight float64          `json:"chart_weight,omitempty"`
+	CanSearch   bool             `json:"can_search,omitempty"`
+	CanDownload bool             `json:"can_download,omitempty"`
+	ChartOnly   bool             `json:"chart_only,omitempty"`
+	Charts      []SourceChart    `json:"charts,omitempty"`
+	Categories  []SourceCategory `json:"categories,omitempty"`
+}
+
+// RouteSourceHint reports an enabled acquisition source that could not be
+// queried for routes (for example, when user authentication is required).
+type RouteSourceHint struct {
+	SourceID   string `json:"source_id"`
+	SourceName string `json:"source_name"`
+	NeedsAuth  bool   `json:"needs_auth,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
+// BookRoutesResult lists all local and remote acquisition routes matched for a
+// discovered book (catalog-to-routes resolution).
+type BookRoutesResult struct {
+	Title           string            `json:"title"`
+	Author          string            `json:"author,omitempty"`
+	ISBN            string            `json:"isbn,omitempty"`
+	Local           *Book             `json:"local,omitempty"`
+	Routes          []SourceBook      `json:"routes"`
+	AuthNeeded      []RouteSourceHint `json:"auth_needed,omitempty"`
+	SearchableCount int               `json:"searchable_count"`
 }
 
 // PurifyScope defines where a text purification rule applies.
@@ -239,6 +324,7 @@ type InstalledPlugin struct {
 	Manifest     PluginManifest `json:"manifest"`
 	Enabled      bool           `json:"enabled"`
 	ShowOnHome   bool           `json:"show_on_home"`
+	ChartWeight  float64        `json:"chart_weight,omitempty"`
 	SupportsAuth bool           `json:"supports_auth"`
 	Methods      []string       `json:"methods"`
 	InstalledAt  int64          `json:"installed_at"`
