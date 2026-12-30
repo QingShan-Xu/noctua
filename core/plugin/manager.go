@@ -40,6 +40,7 @@ type Manager struct {
 	dir     string
 	opts    Options
 	client  *http.Client
+	secrets *secretVault
 	mu      sync.RWMutex
 	plugins map[string]*installed
 }
@@ -72,6 +73,9 @@ func NewManager(dataDir string, opts Options) (*Manager, error) {
 	}
 	m := &Manager{dir: filepath.Join(dataDir, "plugins"), opts: opts, client: client, plugins: make(map[string]*installed)}
 	if err = os.MkdirAll(m.dir, 0700); err != nil {
+		return nil, err
+	}
+	if m.secrets, err = newSecretVault(m.dir, opts.VaultKey); err != nil {
 		return nil, err
 	}
 	entries, err := os.ReadDir(m.dir)
@@ -135,10 +139,9 @@ func prepare(base string, st state) (*installed, error) {
 	if st.ShowOnHome != nil {
 		showOnHome = *st.ShowOnHome
 	}
-	info := model.InstalledPlugin{Manifest: manifest, Enabled: st.Enabled, ShowOnHome: showOnHome, InstalledAt: st.InstalledAt, Methods: code.module.Exports(), HasUI: manifest.UI != ""}
-	if info.HasUI {
-		info.UIURL = "/api/v1/plugins/" + manifest.ID + "/ui/"
-	}
+	methods := code.module.Exports()
+	supportsAuth := slices.Contains(methods, "authStep") || slices.Contains(methods, "authStatus")
+	info := model.InstalledPlugin{Manifest: manifest, Enabled: st.Enabled, ShowOnHome: showOnHome, SupportsAuth: supportsAuth, InstalledAt: st.InstalledAt, Methods: methods}
 	return &installed{info: info, code: code, dataDir: data, digest: digest, busy: make(chan struct{}, 1)}, nil
 }
 
@@ -487,24 +490,14 @@ func (m *Manager) Uninstall(id string) error {
 	defer release()
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.secrets != nil {
+		_ = m.secrets.Clear(id)
+	}
 	if err = os.RemoveAll(filepath.Join(m.dir, id)); err != nil {
 		return err
 	}
 	delete(m.plugins, id)
 	return nil
-}
-
-func (m *Manager) OpenUIRoot(id string) (*os.Root, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	p := m.plugins[id]
-	if p == nil || !p.info.HasUI {
-		return nil, fs.ErrNotExist
-	}
-	if !p.info.Enabled {
-		return nil, fs.ErrPermission
-	}
-	return os.OpenRoot(filepath.Join(p.code.dir, "ui"))
 }
 
 // Wait only on this installation. A slow call must not prevent another

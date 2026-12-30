@@ -17,10 +17,8 @@ import (
 	"time"
 )
 
-// The native desktop client still passes its original settings by value.
-// An unnamed struct keeps this local-only API source compatible without
-// importing the legacy catalog or forwarding a mail password to a plugin.
-type mailSettings = struct {
+// KindleConfig holds SMTP parameters for local Send-to-Kindle delivery.
+type KindleConfig struct {
 	To           string `json:"to"`
 	From         string `json:"from"`
 	SMTPHost     string `json:"smtp_host"`
@@ -28,7 +26,7 @@ type mailSettings = struct {
 	SMTPSecurity string `json:"smtp_security,omitempty"`
 }
 
-func (a *App) SendToKindle(ctx context.Context, id string, cfg mailSettings, password string) error {
+func (a *App) SendToKindle(ctx context.Context, id string, cfg KindleConfig, password string) error {
 	mode := strings.ToLower(strings.TrimSpace(cfg.SMTPSecurity))
 	if mode == "" {
 		mode = "starttls"

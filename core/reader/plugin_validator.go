@@ -74,20 +74,6 @@ func LoadPluginManifest(path string) (model.PluginManifest, error) {
 	if err != nil {
 		return empty, err
 	}
-	if m.UI != "" {
-		dir, err := root.OpenRoot("ui")
-		if err != nil {
-			return empty, fmt.Errorf("plugin UI root: %w", err)
-		}
-		defer dir.Close()
-		ui, err := dir.Stat(filepath.FromSlash(strings.TrimPrefix(m.UI, "ui/")))
-		if err != nil {
-			return empty, fmt.Errorf("plugin UI: %w", err)
-		}
-		if !ui.Mode().IsRegular() {
-			return empty, errors.New("plugin UI must be a regular file")
-		}
-	}
 	entry, err := root.Open(filepath.FromSlash(m.Entrypoint))
 	if err != nil {
 		return empty, fmt.Errorf("open plugin entrypoint: %w", err)

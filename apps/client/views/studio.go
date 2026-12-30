@@ -2,13 +2,11 @@ package views
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,7 +24,6 @@ import (
 	"github.com/heartleo/zlib/core/service"
 	replica "github.com/heartleo/zlib/core/sync"
 	"github.com/heartleo/zlib/internal/weread"
-	"github.com/heartleo/zlib/internal/zlib"
 )
 
 func (v *View) fieldValue(key, initial string) *ui.Signal[string] {
@@ -42,381 +39,258 @@ func (v *View) input(key, label string, secure bool) {
 
 func (v *View) value(key string) string { return v.fieldValue(key, "").Peek() }
 
-func (v *View) settingsCard(title, caption string, body func()) {
+func (v *View) settingsSection(title, caption string, body func()) {
 	p := v.pal
-	ui.Column().Style(
-		wide, s.Padding(20), s.Radius(14), s.Gap(14),
-		s.Background(p.Layer), s.BorderWidth(1), s.BorderColor(p.Line),
-	).Children(func() {
+	ui.Column().Style(wide, s.Gap(14)).Children(func() {
 		ui.Column().Style(wide, s.Gap(4)).Children(func() {
 			txt(title, 15.5, p.Ink).Style(s.FontWeight(s.Semibold))
 			if caption != "" {
-				ui.Text(caption).Style(wide, s.TextColor(p.Muted), s.FontSize(12.5), s.LineHeight(1.5))
+				ui.Text(caption).Style(wide, s.TextColor(p.Muted), s.FontSize(12.5), s.LineHeight(1.52))
 			}
 		})
 		body()
 	})
 }
 
-// settings renders the "设置" page, housing book sources, purify rules, library tools,
-// sync & device send, AI models, and appearance preferences.
-func (v *View) settings() {
-	p := v.pal
-	tabs := []struct {
-		label string
-		ic    string
-	}{
-		{"书源与净化", "globe"},
-		{"书库与格式", "library"},
-		{"同步与设备", "sync"},
-		{"AI 模型", "sparkles"},
-		{"外观与阅读", "sliders"},
-	}
-
-	ui.Column().Style(wide, grow, s.MinHeight(0)).Children(func() {
-		// Settings horizontal pill bar (draggable on empty space)
-		ui.Row().DragWindow().Style(wide, s.Padding(14, v.pad), middle, s.Gap(6), s.Wrap(true)).Children(func() {
-			for i, tab := range tabs {
-				idx := i
-				active := v.settingsTab == idx
-				fg, bg, border := p.Muted, p.Layer, p.Line
-				if active {
-					fg, bg, border = p.Base, p.Ink, s.Transparent
-				}
-				action(tab.label, func() { v.settingsTab = idx; v.changed() }).Style(
-					s.Height(30), s.PaddingX(12), s.Radius(15), s.Gap(6),
-					s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
-					s.Hover(s.Background(p.Elevated)),
-				).Children(func() {
-					v.icon(tab.ic, 13.5, fg)
-					txt(tab.label, 12.5, fg).Style(s.FontWeight(s.Medium))
-				})
-			}
-		})
-		line(p)
-
-		ui.ScrollView().Style(wide, grow, s.MinHeight(0)).Children(func() {
-			ui.Column().Style(wide, s.MaxWidth(780), s.Padding(20, v.pad, 40, v.pad), s.Gap(16)).Children(func() {
-				switch v.settingsTab {
-				case 0:
-					v.sourceSettings()
-				case 1:
-					v.librarySettings()
-				case 2:
-					v.syncAndDeviceSettings()
-				case 3:
-					v.aiSettings()
-				case 4:
-					v.appearanceSettings()
-				}
-			})
-		})
-	})
+type settingsNavItem struct {
+	label string
+	desc  string
+	ic    string
 }
 
-func (v *View) zlibraryPluginCard() {
+var settingsNavItems = []settingsNavItem{
+	{"书源与净化", "管理书源插件、OPDS/RSS 与正文净化规则", "globe"},
+	{"书库与格式", "本机 OPDS 目录、批量转 EPUB 与图片文字识别", "library"},
+	{"同步与设备", "云端端到端同步、微信读书与 Kindle 投递", "sync"},
+	{"AI 模型", "配置本地 Ollama 或云端阅读助手模型", "sparkles"},
+	{"外观与阅读", "深浅主题、Kubai 图标风格与默认阅读排版", "sliders"},
+}
+
+// settings renders the "设置" page as a native macOS split view:
+//   - Left flush sidebar rail with Kubai icons and live status hints.
+//   - Right borderless, hairline-divided configuration canvas.
+func (v *View) settings() {
 	p := v.pal
-	pl, installed := v.zlibraryPlugin()
+	activeIdx := v.settingsTab
+	if activeIdx < 0 || activeIdx >= len(settingsNavItems) {
+		activeIdx = 0
+	}
+	activeMeta := settingsNavItems[activeIdx]
 
-	ui.Column().Style(
-		wide, s.Padding(20), s.Radius(14), s.Gap(14),
-		s.Background(p.Layer), s.BorderWidth(1), s.BorderColor(p.Line),
-	).Children(func() {
-		// Plugin header row
-		ui.Row().Style(wide, middle, s.Gap(12)).Children(func() {
-			gSize := float32(18)
-			if v.IconStyle == design.IconLayered {
-				gSize = 22
-			}
-			ui.Box().Style(
-				s.Size(38), s.Radius(10), s.NoShrink(true),
-				s.Background(p.Accent.Alpha(.15)), s.BorderWidth(1), s.BorderColor(p.Accent.Alpha(.30)),
-				middle, s.Justify(s.Center),
-			).Children(func() {
-				v.icon("globe", gSize, p.AccentInk)
+	railBg := s.Hex("#FAF9F6")
+	if p.Dark {
+		railBg = s.Hex("#131317")
+	}
+	hoverBg := p.Base.Alpha(.85)
+	if p.Dark {
+		hoverBg = p.Elevated.Alpha(.65)
+	}
+	activeBg := p.Base
+	if p.Dark {
+		activeBg = p.Elevated
+	}
+
+	renderContent := func() {
+		ui.Column().Style(wide, s.MaxWidth(760), s.Padding(26, 36, 56, 36), s.Gap(26)).Children(func() {
+			ui.Column().Style(wide, s.Gap(5)).Children(func() {
+				txt(activeMeta.label, 22, p.Ink).Style(s.FontWeight(s.Semibold))
+				txt(activeMeta.desc, 13, p.Muted)
 			})
-			ui.Column().Style(grow, s.Gap(3)).Children(func() {
-				ui.Row().Style(middle, s.Gap(8)).Children(func() {
-					txt("Z-Library 插件", 15.5, p.Ink).Style(s.FontWeight(s.Semibold))
-					ver := "v1.0.0"
-					if installed && pl.Manifest.Version != "" {
-						ver = "v" + pl.Manifest.Version
-					}
-					ui.Box().Style(s.Padding(1, 7), s.Radius(6), s.Background(p.Elevated)).Children(func() {
-						txt(ver, 10.5, p.Muted).Style(s.FontWeight(s.Medium))
-					})
-					statusLabel := "未登录"
-					statusColor := p.AccentInk
-					statusDot := p.Accent
-					if !installed {
-						statusLabel = "未安装"
-						statusColor = p.Subtle
-						statusDot = p.Subtle
-					} else if !pl.Enabled {
-						statusLabel = "已停用"
-						statusColor = p.Subtle
-						statusDot = p.Subtle
-					} else if v.zlibLoggedIn {
-						statusLabel = "已登录"
-						statusColor = p.Green
-						statusDot = p.Green
-					}
-					ui.Row().Style(s.Padding(2, 8), s.Radius(10), s.Background(p.Chrome), s.BorderWidth(1), s.BorderColor(p.Line), middle, s.Gap(5)).Children(func() {
-						ui.Box().Style(s.Size(6), s.Radius(3), s.Background(statusDot))
-						txt(statusLabel, 10.5, statusColor).Style(s.FontWeight(s.Semibold))
-					})
-				})
-				ui.Text("沙箱隔离运行（network:https · storage:plugin），登录后自动驱动首页推荐、全站热榜与一键下载入库。").Style(wide, s.FontSize(12.5), s.TextColor(p.Muted), s.LineHeight(1.45))
-			})
-			if installed {
-				ui.Row().Style(middle, s.Gap(6), s.NoShrink(true)).Children(func() {
-					v.chip("首页展示", pl.ShowOnHome, func() {
-						next := !pl.ShowOnHome
-						v.work(func(ctx context.Context) error {
-							_, err := v.Client.SetPluginShowOnHome(ctx, zlibraryPluginID, next)
-							return err
-						}, func() {
-							v.Refresh()
-							v.loadHomeSources()
-						})
-					})
-					toggleLabel := "启用"
-					if pl.Enabled {
-						toggleLabel = "停用"
-					}
-					v.chip(toggleLabel, pl.Enabled, func() {
-						next := !pl.Enabled
-						v.work(func(ctx context.Context) error {
-							_, err := v.Client.SetPluginEnabled(ctx, zlibraryPluginID, next)
-							return err
-						}, func() {
-							v.Refresh()
-							v.loadZLibraryStatus()
-							v.loadHomeSources()
-						})
-					})
-				})
+			line(p)
+			switch activeIdx {
+			case 0:
+				v.sourceSettings()
+			case 1:
+				v.librarySettings()
+			case 2:
+				v.syncAndDeviceSettings()
+			case 3:
+				v.aiSettings()
+			case 4:
+				v.appearanceSettings()
 			}
 		})
+	}
 
-		if !installed || !pl.Enabled {
-			return
-		}
-
-		line(p)
-
-		// Mirror domain input
-		domainSig := v.fieldValue("zlib_domain", v.zlibDomain)
-		if domainSig.Peek() == "" {
-			domainSig.Set(v.zlibDomain)
-		}
-		ui.Column().Style(wide, s.Gap(5)).Children(func() {
-			kicker("Z-LIBRARY 镜像地址", p.Muted)
-			v.field(domainSig, "https://z-lib.gd", false)
-		})
-
-		if v.zlibLoggedIn {
-			ui.Row().Style(
-				wide, s.Padding(12, 14), s.Radius(10), middle, s.Gap(12),
-				s.Background(p.Chrome), s.BorderWidth(1), s.BorderColor(p.Line),
-			).Children(func() {
-				ui.Box().Style(s.Size(8), s.Radius(4), s.Background(p.Green))
-				ui.Column().Style(grow, s.Gap(2)).Children(func() {
-					who := "用户 ID: " + v.zlibUserID
-					if v.zlibEmail != "" {
-						who = v.zlibEmail + "  ·  ID " + v.zlibUserID
+	if v.narrow {
+		ui.Column().Style(wide, grow, s.MinHeight(0), s.Background(p.Base)).Children(func() {
+			ui.Row().Style(wide, s.Overflow(s.ScrollX), s.Padding(10, 16), s.Gap(6), middle).ScrollbarAxes(false, false).Children(func() {
+				for i, item := range settingsNavItems {
+					idx := i
+					active := activeIdx == idx
+					fg, bg := p.Muted, s.Transparent
+					w := s.Regular
+					if active {
+						fg, bg, w = p.Ink, p.Layer, s.Semibold
+						if p.Dark {
+							bg = p.Elevated
+						}
 					}
-					txt(who, 13, p.Ink).Style(s.FontWeight(s.Semibold))
-					txt("当前镜像："+v.zlibDomain, 11.5, p.Muted)
-				})
-				v.compactButton("刷新首页榜单", "sync", true, func() {
-					v.refreshZLibraryFeeds()
-					v.Context.Toast("正在同步 Z-Library 推荐与热榜")
-				})
-				v.compactButton("退出登录", "", false, func() {
-					v.work(func(ctx context.Context) error {
-						_, err := v.Client.CallPlugin(ctx, zlibraryPluginID, "logout")
-						return err
-					}, func() {
-						v.zlibLoggedIn = false
-						v.zlibUserID = ""
-						v.zlibEmail = ""
-						v.zlibRec = nil
-						v.zlibPop = nil
-						v.zlibCatBooks = nil
-						v.Context.Toast("已退出 Z-Library")
-						v.changed()
-						v.loadHomeSources()
+					action(item.label, func() { v.settingsTab = idx; v.changed() }).Style(
+						s.Height(30), s.PaddingX(11), s.Radius(8), middle, s.Gap(6), s.NoShrink(true),
+						s.Background(bg),
+					).Children(func() {
+						v.icon(item.ic, 14, fg)
+						txt(item.label, 12.5, fg).Style(s.FontWeight(w))
 					})
-				})
+				}
 			})
-			if v.zlibStatusErr != "" {
-				txt("同步提示："+v.zlibStatusErr, 12, p.Danger).Style(wide)
-			}
-			return
-		}
+			line(p)
+			ui.ScrollView().Style(wide, grow, s.MinHeight(0)).Children(renderContent)
+		})
+		return
+	}
 
-		// Native login method switcher: Email/Password vs Cookie Session
-		ui.Row().Style(s.Gap(6)).Children(func() {
-			v.chip("邮箱密码登录", v.zlibLoginTab == 0, func() { v.zlibLoginTab = 0; v.changed() })
-			v.chip("Cookie 会话登录", v.zlibLoginTab == 1, func() { v.zlibLoginTab = 1; v.changed() })
+	ui.Row().Style(wide, grow, s.MinHeight(0)).Children(func() {
+		// Left flush Settings Navigation Sidebar
+		ui.Column().Style(
+			s.Width(232), s.Height(s.Fill), s.NoShrink(true),
+			s.Background(railBg), s.Padding(22, 12, 20, 12), s.Gap(4),
+		).Children(func() {
+			ui.Column().Style(wide, s.Padding(0, 10, 12, 10), s.Gap(2)).Children(func() {
+				txt("设置", 15.5, p.Ink).Style(s.FontWeight(s.Semibold))
+				txt("偏好与书源管理", 11.5, p.Subtle)
+			})
+
+			for i, item := range settingsNavItems {
+				idx := i
+				active := activeIdx == idx
+				fg, icCol := p.Muted, p.Subtle
+				w := s.Regular
+				if active {
+					fg, icCol = p.Ink, p.AccentInk
+					w = s.Semibold
+				}
+				icSize := float32(15.5)
+				if v.IconStyle == design.IconLayered {
+					icSize = 18
+				}
+				el := action(item.label, func() { v.settingsTab = idx; v.changed() }).Style(
+					wide, s.Height(38), s.PaddingX(11), s.Radius(9), middle, s.Gap(10),
+					s.Justify(s.Start), s.Background(s.Transparent),
+				)
+				if !active {
+					el = el.Style(s.Hover(s.Background(hoverBg)))
+				}
+				el.Children(func() {
+					if active {
+						ui.Box().IgnoreInput(true).Style(
+							s.Position(s.Absolute), s.Insets(0), s.Radius(9),
+							s.Background(activeBg),
+							ui.Animate(&ui.Transition{Animation: glideSpring, Match: settingsNavMatch{}}),
+						)
+					}
+					v.icon(item.ic, icSize, icCol)
+					txt(item.label, 13.5, fg).Style(grow, s.FontWeight(w))
+					// Subtle contextual live indicator on relevant sidebar rows
+					switch idx {
+					case 0:
+						dot := p.Accent
+						if v.zlibLoggedIn {
+							dot = p.Green
+						}
+						ui.Box().Style(s.Size(6), s.Radius(3), s.Background(dot))
+					case 1:
+						if v.server != nil {
+							ui.Box().Style(s.Size(6), s.Radius(3), s.Background(p.Green))
+						}
+					case 4:
+						mode := "浅色"
+						if p.Dark {
+							mode = "深色"
+						}
+						txt(mode, 11, p.Subtle)
+					}
+				})
+			}
+
+			ui.Spacer()
+			ui.Column().Style(wide, s.Padding(12, 10, 0, 10), s.Gap(3)).Children(func() {
+				line(p)
+				gap(8)
+				txt(fmt.Sprintf("%d 本本地图书 · %d 条笔记", len(v.Books), len(v.Notes)), 11, p.Subtle)
+				txt("纯本地存储 · 零遥测", 11, p.Subtle)
+			})
 		})
 
-		parseAuthResp := func(raw json.RawMessage) (string, string, string, error) {
-			var resp struct {
-				LoggedIn bool   `json:"loggedIn"`
-				Domain   string `json:"domain"`
-				UserID   string `json:"userId"`
-				Email    string `json:"email"`
-				Error    string `json:"error"`
-			}
-			if err := json.Unmarshal(raw, &resp); err != nil {
-				return "", "", "", err
-			}
-			if resp.Error != "" {
-				return "", "", "", errors.New(resp.Error)
-			}
-			if !resp.LoggedIn {
-				return "", "", "", errors.New("未完成登录，请检查凭据或镜像地址")
-			}
-			return resp.Domain, resp.UserID, resp.Email, nil
-		}
+		ui.Box().Style(s.Width(1), s.Height(s.Fill), s.Background(p.Line), s.NoShrink(true))
 
-		if v.zlibLoginTab == 0 {
-			ui.Row().Style(wide, s.Gap(10), s.Wrap(true)).Children(func() {
-				ui.Column().Style(grow, s.MinWidth(180)).Children(func() { v.input("zlib_email", "Z-Library 邮箱", false) })
-				ui.Column().Style(grow, s.MinWidth(180)).Children(func() { v.input("zlib_pass", "密码（仅保存于本机插件沙箱）", true) })
-			})
-			ui.Row().Style(wide, middle, s.Gap(12), s.Wrap(true)).Children(func() {
-				v.compactButton("登录 Z-Library", "check", true, func() {
-					email := strings.TrimSpace(v.value("zlib_email"))
-					pass := v.value("zlib_pass")
-					domain := strings.TrimSpace(domainSig.Peek())
-					var outDomain, outID, outEmail string
-					v.work(func(ctx context.Context) error {
-						res, err := v.Client.CallPlugin(ctx, zlibraryPluginID, "login", email, pass, domain)
-						if err != nil {
-							return err
-						}
-						outDomain, outID, outEmail, err = parseAuthResp(res.Result)
-						return err
-					}, func() {
-						v.fieldValue("zlib_pass", "").Set("")
-						v.zlibLoggedIn = true
-						if outDomain != "" {
-							v.zlibDomain = outDomain
-						}
-						v.zlibUserID = outID
-						v.zlibEmail = outEmail
-						v.Context.Toast("Z-Library 登录成功，正在同步首页书单")
-						v.refreshZLibraryFeeds()
-						v.loadHomeSources()
-					})
-				})
-				txt("登录后首页将自动刷新 Z-Library 实时推荐与全站热榜", 12, p.Subtle)
-			})
-		} else {
-			ui.Row().Style(wide, s.Gap(10), s.Wrap(true)).Children(func() {
-				ui.Column().Style(grow, s.MinWidth(160)).Children(func() { v.input("zlib_uid", "remix_userid", false) })
-				ui.Column().Style(grow, s.MinWidth(200)).Children(func() { v.input("zlib_ukey", "remix_userkey", true) })
-			})
-			ui.Row().Style(wide, middle, s.Gap(12), s.Wrap(true)).Children(func() {
-				v.compactButton("保存会话并连接", "check", true, func() {
-					uid := strings.TrimSpace(v.value("zlib_uid"))
-					ukey := strings.TrimSpace(v.value("zlib_ukey"))
-					domain := strings.TrimSpace(domainSig.Peek())
-					var outDomain, outID, outEmail string
-					v.work(func(ctx context.Context) error {
-						res, err := v.Client.CallPlugin(ctx, zlibraryPluginID, "setSession", uid, ukey, domain)
-						if err != nil {
-							return err
-						}
-						outDomain, outID, outEmail, err = parseAuthResp(res.Result)
-						return err
-					}, func() {
-						v.fieldValue("zlib_ukey", "").Set("")
-						v.zlibLoggedIn = true
-						if outDomain != "" {
-							v.zlibDomain = outDomain
-						}
-						v.zlibUserID = outID
-						v.zlibEmail = outEmail
-						v.Context.Toast("已保存 Z-Library 会话，正在同步首页书单")
-						v.refreshZLibraryFeeds()
-						v.loadHomeSources()
-					})
-				})
-				txt("适用于使用浏览器 Cookie 登录或开启了 SSO 的 Z-Library 账号", 12, p.Subtle)
-			})
-		}
+		// Right borderless Settings Canvas
+		ui.Column().Style(grow, s.Height(s.Fill), s.MinHeight(0), s.Background(p.Base)).Children(func() {
+			ui.ScrollView().Style(wide, grow, s.MinHeight(0)).Children(renderContent)
+		})
 	})
 }
 
 func (v *View) sourceSettings() {
 	p := v.pal
-	v.zlibraryPluginCard()
-
-	var otherPlugins []model.InstalledPlugin
+	var plugins []model.InstalledPlugin
+	if zl, ok := v.zlibraryPlugin(); ok {
+		plugins = append(plugins, zl)
+	}
 	for _, pl := range v.Plugins {
-		if pl.Manifest.ID != zlibraryPluginID && slices.Contains(pl.Manifest.Capabilities, model.PluginCapContentSource) {
-			otherPlugins = append(otherPlugins, pl)
+		if pl.Manifest.ID != zlibraryPluginID {
+			plugins = append(plugins, pl)
 		}
 	}
-	if len(otherPlugins) > 0 {
-		v.settingsCard("其他书源插件", "管理已安装的第三方内容源插件及其首页展示状态。", func() {
-			ui.Column().Style(wide, s.Gap(6)).Children(func() {
-				for _, item := range otherPlugins {
-					pl := item
-					ui.Row().Style(
-						wide, s.Padding(8, 12), s.Radius(9), middle, s.Gap(10),
-						s.Background(p.Chrome), s.BorderWidth(1), s.BorderColor(p.Line),
-					).Children(func() {
-						v.icon("globe", 14, p.AccentInk)
-						txt(pl.Manifest.Name, 13.5, p.Ink).Style(grow, s.FontWeight(s.Medium))
-						txt("PLUGIN", 11, p.Subtle)
-						v.chip("首页展示", pl.ShowOnHome, func() {
-							next := !pl.ShowOnHome
-							v.work(func(ctx context.Context) error {
-								_, err := v.Client.SetPluginShowOnHome(ctx, pl.Manifest.ID, next)
-								return err
-							}, func() {
-								v.Refresh()
-								v.loadHomeSources()
-							})
-						})
-						toggleLabel := "启用"
-						if pl.Enabled {
-							toggleLabel = "停用"
-						}
-						v.chip(toggleLabel, pl.Enabled, func() {
-							next := !pl.Enabled
-							v.work(func(ctx context.Context) error {
-								_, err := v.Client.SetPluginEnabled(ctx, pl.Manifest.ID, next)
-								return err
-							}, func() {
-								v.Refresh()
-								v.loadHomeSources()
-							})
-						})
-					})
+
+	v.settingsSection("已安装插件", "安装无 UI 沙箱插件（支持本地插件目录或 .zip 压缩包），凭据由宿主加密托管。", func() {
+		pathSig := v.fieldValue("plugin_install_path", "")
+		installFromInput := func() { v.installPluginFromPath(pathSig.Peek()) }
+		ui.Row().Style(wide, s.Gap(8), middle, s.Wrap(true)).Children(func() {
+			ui.Column().Style(grow, s.MinWidth(220)).Children(func() {
+				v.field(pathSig, "输入插件目录或 .zip 路径，按回车安装", false).OnSubmit(installFromInput)
+			})
+			v.compactButton("安装插件", "plus", true, installFromInput)
+			v.compactButton("选择目录", "folder", false, func() {
+				paths, e := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: v.Window, Directory: true, Title: "选择插件目录"})
+				if !v.fail(e) && len(paths) > 0 {
+					v.installPluginFromPath(paths[0])
+				}
+			})
+			v.compactButton("选择 .zip", "download", false, func() {
+				paths, e := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: v.Window, Title: "选择插件压缩包 (.zip)"})
+				if !v.fail(e) && len(paths) > 0 {
+					v.installPluginFromPath(paths[0])
 				}
 			})
 		})
-	}
 
-	v.settingsCard("书源管理", "添加 OPDS 书库、RSS 订阅或导入 Legado 规则源，启用后首页推荐与排行榜将优先读取书源内容。", func() {
+		if len(plugins) == 0 {
+			ui.Row().Style(
+				wide, s.Padding(12, 14), s.Radius(10), middle, s.Gap(12),
+				s.Background(p.Layer), s.BorderWidth(1), s.BorderColor(p.Line),
+			).Children(func() {
+				v.wireframeSchematic(wirePluginMini, 36, 22)
+				txt("尚未安装任何插件。粘贴本地插件路径，或点选「选择目录」「选择 .zip」即可安装。", 12.5, p.Muted).Style(grow)
+			})
+		} else {
+			for i, pl := range plugins {
+				if i > 0 {
+					line(p)
+				}
+				v.pluginCard(pl)
+			}
+		}
+	})
+
+	line(p)
+	v.settingsSection("自定义书源", "添加 OPDS 书库、RSS 订阅或导入 Legado 规则源，启用后书库与排行榜将自动接入内容。", func() {
 		if len(v.Sources) > 0 {
-			ui.Column().Style(wide, s.Gap(6)).Children(func() {
-				for _, src := range v.Sources {
+			ui.Column().Style(wide).Children(func() {
+				for i, src := range v.Sources {
 					sc := src
 					showOnHome := sc.ShowOnHome()
+					if i > 0 {
+						line(p)
+					}
 					ui.Row().Style(
-						wide, s.Padding(8, 12), s.Radius(9), middle, s.Gap(10),
-						s.Background(p.Chrome), s.BorderWidth(1), s.BorderColor(p.Line),
+						wide, s.Padding(10, 6), s.Radius(8), middle, s.Gap(10),
+						s.Hover(s.Background(p.Layer.Alpha(.7))),
 					).Children(func() {
 						v.icon("globe", 14, p.AccentInk)
 						txt(sc.Name, 13.5, p.Ink).Style(grow, s.FontWeight(s.Medium))
-						txt(strings.ToUpper(string(sc.Kind)), 11, p.Subtle)
+						txt(strings.ToUpper(string(sc.Kind)), 10.5, p.Subtle).Style(s.Font(design.Roman))
 						v.chip("首页展示", showOnHome, func() {
 							next := !showOnHome
 							v.work(func(ctx context.Context) error {
@@ -445,7 +319,7 @@ func (v *View) sourceSettings() {
 		ui.Row().Style(wide, s.Gap(10), middle, s.Wrap(true)).Children(func() {
 			ui.Select(v.fieldValue("type", "OPDS"), []string{"OPDS", "RSS"}).Style(
 				s.Width(120), s.Height(36), s.Radius(9),
-				s.Background(p.Chrome), s.BorderWidth(1), s.BorderColor(p.LineStrong),
+				s.Background(p.Layer), s.BorderWidth(1), s.BorderColor(p.LineStrong),
 			)
 			ui.Column().Style(grow, s.MinWidth(140)).Children(func() { v.input("source", "书源名称", false) })
 		})
@@ -475,7 +349,8 @@ func (v *View) sourceSettings() {
 		})
 	})
 
-	v.settingsCard("正文净化", "预览正则替换效果，确认后再保存为全局净化规则。", func() {
+	line(p)
+	v.settingsSection("正文净化", "预览正则替换效果，确认后再保存为全局净化规则。", func() {
 		v.input("sample", "粘贴测试原文", false)
 		ui.Row().Style(wide, s.Gap(10)).Children(func() {
 			ui.Column().Style(grow).Children(func() { v.input("pattern", "正则表达式", false) })
@@ -506,7 +381,7 @@ func (v *View) sourceSettings() {
 			})
 		})
 		if v.Preview != "" {
-			ui.Text(v.Preview).Style(wide, s.FontSize(13.5), s.TextColor(p.Ink), s.Padding(10), s.Radius(8), s.Background(p.Chrome))
+			ui.Text(v.Preview).Style(wide, s.FontSize(13.5), s.TextColor(p.Ink), s.Padding(10, 12), s.Radius(8), s.Background(p.Layer))
 		}
 	})
 }
@@ -555,20 +430,22 @@ func (v *View) toggleCatalog() {
 }
 
 func (v *View) librarySettings() {
-	v.settingsCard("OPDS 本机书库", "仅在本机回环地址提供只读 OPDS 目录，供其他阅读器访问。", func() {
+	p := v.pal
+	v.settingsSection("OPDS 本机书库", "仅在本机回环地址提供只读 OPDS 目录，供其他阅读器访问。", func() {
 		if v.Client.Local == nil {
 			ui.Text(v.Client.URL + "/opds/v2").Selectable()
 		} else {
 			label := "开启 OPDS"
 			if v.server != nil {
 				label = "关闭 OPDS"
-				txt(v.server.url, 13, v.pal.AccentInk).Selectable()
+				txt(v.server.url, 13, p.AccentInk).Selectable()
 			}
 			v.compactButton(label, "globe", false, v.toggleCatalog)
 		}
 	})
 
-	v.settingsCard("批量转换与 OCR", "为书库内非 EPUB 图书生成 EPUB 版本并保留原始文件。", func() {
+	line(p)
+	v.settingsSection("批量转换与 OCR", "为书库内非 EPUB 图书生成 EPUB 版本并保留原始文件。", func() {
 		ui.Row().Style(s.Gap(10), s.Wrap(true)).Children(func() {
 			v.compactButton("全部转为 EPUB", "sync", true, func() {
 				books := v.Books
@@ -607,10 +484,11 @@ func (v *View) librarySettings() {
 }
 
 func (v *View) syncAndDeviceSettings() {
-	v.settingsCard("同步与加密", "选择同步存储位置。填写加密口令可启用端到端加密，凭据仅在当前会话使用。", func() {
+	p := v.pal
+	v.settingsSection("同步与加密", "选择同步存储位置。填写加密口令可启用端到端加密，凭据仅在当前会话使用。", func() {
 		if v.Client.Local != nil {
 			kind := v.fieldValue("backend", "Local")
-			ui.Select(kind, []string{"Local", "WebDAV", "S3", "Server"}).Style(wide, s.Height(36), s.Radius(9), s.Background(v.pal.Chrome), s.BorderWidth(1), s.BorderColor(v.pal.LineStrong))
+			ui.Select(kind, []string{"Local", "WebDAV", "S3", "Server"}).Style(wide, s.Height(36), s.Radius(9), s.Background(p.Layer), s.BorderWidth(1), s.BorderColor(p.LineStrong))
 			ui.Dynamic(func() {
 				switch kind.Get() {
 				case "Local":
@@ -655,17 +533,25 @@ func (v *View) syncAndDeviceSettings() {
 	})
 
 	if v.Client.Local != nil {
-		v.settingsCard("设备投递（微信读书 / Kindle）", "在书架点选图书详情后可一键发送。授权信息仅保留在当前会话。", func() {
-			if v.detail != nil {
-				txt("当前待发送：《"+v.detail.Title+"》", 13, v.pal.AccentInk)
+		line(p)
+		v.settingsSection("设备投递（微信读书 / Kindle）", "在书架点选图书详情后可一键发送。授权信息仅保留在当前会话。", func() {
+			target := v.sendTarget
+			if target == nil {
+				target = v.detail
+			}
+			if target != nil {
+				ui.Row().Style(wide, s.Padding(10, 12), s.Radius(9), middle, s.Gap(8), s.Background(p.Accent.Alpha(.10))).Children(func() {
+					v.icon("book-open", 14, p.AccentInk)
+					txt("当前待发送：《"+target.Title+"》", 13, p.AccentInk).Style(grow, s.FontWeight(s.Medium))
+				})
 			}
 			send := func(kindle bool) {
-				if v.detail == nil {
+				if target == nil {
 					v.Context.Toast("请先在书架中点选一本书")
 					return
 				}
-				id := v.detail.ID
-				cfg := zlib.KindleConfig{From: v.value("from"), To: v.value("to"), SMTPHost: v.value("smtp")}
+				id := target.ID
+				cfg := service.KindleConfig{From: v.value("from"), To: v.value("to"), SMTPHost: v.value("smtp")}
 				pass := v.value("mailpass")
 				creds := weread.Credentials{VID: v.value("vid"), DeviceID: v.value("device"), RefreshToken: v.value("refresh")}
 				if kindle {
@@ -686,13 +572,13 @@ func (v *View) syncAndDeviceSettings() {
 					return e
 				}, func() { v.Context.Toast("已发送") })
 			}
-			kicker("微信读书", v.pal.Muted)
+			kicker("微信读书", p.Muted)
 			v.input("vid", "VID", false)
 			v.input("device", "Device ID", false)
 			v.input("refresh", "Refresh token", true)
 			v.compactButton("发送至微信读书", "arrow-right", false, func() { send(false) })
-			line(v.pal)
-			kicker("Kindle 邮箱", v.pal.Muted)
+			line(p)
+			kicker("Kindle 邮箱", p.Muted)
 			v.input("from", "发件地址", false)
 			v.input("to", "Kindle 收件地址", false)
 			ui.Row().Style(wide, s.Gap(10)).Children(func() {
@@ -706,13 +592,14 @@ func (v *View) syncAndDeviceSettings() {
 }
 
 func (v *View) aiSettings() {
-	v.settingsCard("AI 阅读模型", "优先使用本机 Ollama。问书、释义与回顾严格限制在当前阅读进度之前的内容。", func() {
+	p := v.pal
+	v.settingsSection("AI 阅读模型", "优先使用本机 Ollama。问书、释义与回顾严格限制在当前阅读进度之前的内容。", func() {
 		if v.Client.Local == nil {
-			txt("外部书库的模型由 Noctua Server 管理。", 13.5, v.pal.Muted)
+			txt("外部书库的模型由 Noctua Server 管理。", 13.5, p.Muted)
 			return
 		}
 		ui.Select(v.fieldValue("provider", "ollama"), []string{"ollama", "openai", "anthropic", "gemini"}).Style(
-			wide, s.Height(36), s.Radius(9), s.Background(v.pal.Chrome), s.BorderWidth(1), s.BorderColor(v.pal.LineStrong),
+			wide, s.Height(36), s.Radius(9), s.Background(p.Layer), s.BorderWidth(1), s.BorderColor(p.LineStrong),
 		)
 		v.input("origin", "服务地址（可选）", false)
 		v.field(v.fieldValue("model", "llama3.2"), "模型名称", false)
@@ -731,14 +618,14 @@ func (v *View) aiSettings() {
 
 func (v *View) appearanceSettings() {
 	p := v.pal
-	v.settingsCard("界面外观", "切换深色与浅色主题，快捷键 ⌘⇧D。", func() {
+	v.settingsSection("界面外观", "切换深色与浅色主题，快捷键 ⌘⇧D。", func() {
 		ui.Row().Style(s.Gap(10)).Children(func() {
-			v.chip("深色模式", p.Dark, func() {
+			v.chip("深色模式", v.ThemeLocked && p.Dark, func() {
 				v.ThemeLocked = true
 				v.Dark.Set(true)
 				v.changed()
 			})
-			v.chip("浅色模式", !p.Dark, func() {
+			v.chip("浅色模式", v.ThemeLocked && !p.Dark, func() {
 				v.ThemeLocked = true
 				v.Dark.Set(false)
 				v.changed()
@@ -751,7 +638,8 @@ func (v *View) appearanceSettings() {
 		})
 	})
 
-	v.settingsCard("图标风格（Kubai Icons）", "所有界面图标均由 Kubai Icons 原生渲染，可实时切换对比不同视觉风格。", func() {
+	line(p)
+	v.settingsSection("图标风格（Kubai Icons）", "所有界面图标均由 Kubai Icons 原生渲染，可实时切换对比不同视觉风格。", func() {
 		ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
 			for _, item := range []struct {
 				style design.IconStyle
@@ -771,7 +659,8 @@ func (v *View) appearanceSettings() {
 		})
 	})
 
-	v.settingsCard("阅读主题与排版", "打开图书时默认使用的背景色与排版方式。", func() {
+	line(p)
+	v.settingsSection("阅读主题与排版", "打开图书时默认使用的背景色与排版方式。", func() {
 		ui.Row().Style(wide, s.Gap(10)).Children(func() {
 			names := []string{"纯白", "米黄", "浅灰", "纯黑"}
 			for i, id := range design.Papers {

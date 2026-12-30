@@ -22,9 +22,9 @@ Noctua 通过一套混合多源架构统一管理异构书源，涵盖沙箱 Jav
 - **`SourceConfig.ShowOnHome()` / `SetShowOnHome(bool)`**：在 `config_json` 中读写 `"show_on_home"` 字段并无损保留其余配置键；字段缺失或为空时默认返回 `true`。
 - **`InstalledPlugin.ShowOnHome`**：以可选指针 `*bool`（`show_on_home`）持久化在各插件的 `state.json` 中，缺省时默认为 `true`。
 
-## 插件协议（`core/plugin/`、`core/source/provider.go`）
+## 榜单扩展协议（`core/source/provider.go`）
 
-`core/source` 新增可选接口 `ChartProvider`：
+`core/source` 新增可选接口 `ChartProvider`（完整插件运行时、权限与导出规范见 [插件体系架构](plugin-architecture.md)）：
 
 ```go
 type ChartProvider interface {
@@ -33,14 +33,7 @@ type ChartProvider interface {
 }
 ```
 
-沙箱插件适配器（`core/plugin/provider.go`）实现了 `source.ChartProvider`，并对未导出新钩子的旧插件提供向后兼容回退：
-
-| 插件导出函数 | 正常导出时的行为 | 未导出（`ErrHookNotFound`）时的回退策略 |
-| --- | --- | --- |
-| `charts()` | 直接返回 `[]model.SourceChart`。 | 从 `categories()` 中筛选 `kind == "chart"` 的条目合成榜单列表；若也未实现则返回空切片。 |
-| `chart(chartId, category, page)` | 按插件自身逻辑执行榜单排序与分类过滤并返回 `[]model.SourceBook`。 | `category == ""` 时调用 `discover(chartID, page)`；指定分类时调用 `discover("q:"+category, page)`。 |
-
-内置 Z-Library 插件（`plugins/noctua/zlibrary/main.js`）完整实现了 `charts()`（`热门`、`推荐`、`新书`、`口碑`）、`chart(chartId, category, page)`、带 `channel`/`standard`/`kind` 的 `categories()` 以及 `mapBook()` 中的 `isbn` 提取。所有书源网络请求均限制在插件沙箱内，由 `core/plugin/boundary_test.go` 保证 `core/...` 绝不依赖 `internal/zlib`。
+沙箱插件适配器（`core/plugin/provider.go`）实现了 `source.ChartProvider`，并对未导出 `charts()` / `chart()` 的旧插件自动从 `categories(kind="chart")` 与 `discover()` 回退；内置 Z-Library 插件（`plugins/noctua/zlibrary/main.js`）完整实现了 `热门`、`推荐`、`新书`、`口碑` 四个榜单及分类映射。
 
 ## 跨源去重与并发聚合引擎（`core/source/aggregate.go`）
 

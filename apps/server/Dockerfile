@@ -6,7 +6,6 @@ COPY go.mod go.sum ./
 COPY internal/ebookmeta internal/ebookmeta
 COPY internal/metasource internal/metasource
 COPY internal/weread internal/weread
-COPY internal/zlib internal/zlib
 COPY plugins/noctua/schema plugins/noctua/schema
 COPY core core
 COPY apps/server apps/server

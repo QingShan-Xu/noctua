@@ -9,6 +9,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/heartleo/zlib/apps/client/design"
 	"github.com/heartleo/zlib/core/model"
 )
 
@@ -45,7 +46,22 @@ func (v *View) externalSourceScopeLabel() string {
 	if v.enabledExternalSourceCount() >= 2 {
 		return "全部书源"
 	}
-	return "Z-Library"
+	for _, src := range v.homeSources {
+		if src.Enabled && src.Name != "" {
+			return src.Name
+		}
+	}
+	for _, pl := range v.Plugins {
+		if pl.Enabled && slices.Contains(pl.Manifest.Capabilities, model.PluginCapContentSource) && pl.Manifest.Name != "" {
+			return pl.Manifest.Name
+		}
+	}
+	for _, src := range v.Sources {
+		if src.Enabled && src.Name != "" {
+			return src.Name
+		}
+	}
+	return "书源"
 }
 
 func (v *View) canSearchExternalSources() bool {
@@ -270,16 +286,25 @@ func (v *View) choose(h model.OmniSearchHit) {
 
 func (v *View) cmdk() {
 	p := v.pal
-	v.backdrop(v.Back)
-	w := min(float32(690), v.w-32)
+	v.modalBackdrop(v.Back)
+	w := min(float32(700), v.w-32)
+	modalBg := p.Base
+	railBg := s.Hex("#FAF9F6")
+	if p.Dark {
+		modalBg = s.Hex("#16161B")
+		railBg = s.Hex("#121216")
+	}
 	ui.Column().Style(
 		s.Position(s.Absolute), s.Top(v.h*.14), s.Width(w), s.Left((v.w-w)/2),
-		s.Background(p.Layer), s.Radius(16), s.Overflow(s.Clip),
+		s.Background(modalBg), s.Radius(16), s.Overflow(s.Clip),
 		s.BorderWidth(1), s.BorderColor(p.LineStrong),
-		s.Shadow(s.BoxShadow{Blur: 40, Y: 16, Color: s.RGBA(0, 0, 0, .52)}),
+		s.Shadow(s.BoxShadow{Blur: 44, Y: 18, Color: s.RGBA(0, 0, 0, .54)}),
+		s.Enter(s.Scale(0.98), s.Y(-6), s.Opacity(0)),
+		s.Exit(s.Scale(0.985), s.Y(-4), s.Opacity(0)),
+		modalTr,
 	).Children(func() {
 		// Top search input bar
-		ui.Row().Style(wide, middle, s.Height(54), s.PaddingX(18), s.Gap(12), s.Background(p.Layer)).Children(func() {
+		ui.Row().Style(wide, middle, s.Height(54), s.PaddingX(18), s.Gap(12), s.Background(modalBg)).Children(func() {
 			v.icon("search", 17, p.Muted)
 			field := ui.TextInputBase(v.query).Placeholder("搜索书名、正文、笔记或指令")
 			field.OnSubmit(func() {
@@ -308,10 +333,11 @@ func (v *View) cmdk() {
 			})
 			field.Style(grow, s.Height(34), s.FontSize(16), s.TextColor(p.Ink), s.PlaceholderColor(p.Subtle)).Label("搜索与指令").AutoFocus()
 			action("关闭", v.Back).Style(
-				s.Padding(3, 8), s.Radius(6),
+				s.Height(22), s.PaddingX(7), s.Radius(6), middle, s.Justify(s.Center),
 				s.Background(p.Elevated), s.BorderWidth(1), s.BorderColor(p.Line),
+				s.Hover(s.BorderColor(p.LineStrong)),
 			).Children(func() {
-				txt("ESC", 10.5, p.Muted).Style(s.FontWeight(s.Semibold))
+				txt("ESC", 10.5, p.Muted).Style(s.Font(design.Roman), s.FontWeight(s.Semibold))
 			})
 		})
 
@@ -325,8 +351,8 @@ func (v *View) cmdk() {
 			ui.Row().Style(wide, s.Height(min(float32(330), max(float32(220), v.h*.46)))).Children(func() {
 				// Left scope filter rail
 				ui.Column().Style(
-					s.Width(148), s.Height(s.Fill), s.NoShrink(true),
-					s.Background(p.Chrome), s.Padding(10), s.Gap(3),
+					s.Width(152), s.Height(s.Fill), s.NoShrink(true),
+					s.Background(railBg), s.Padding(10), s.Gap(3),
 				).Children(func() {
 					for _, sc := range cmdScopes {
 						scope := sc
@@ -340,9 +366,14 @@ func (v *View) cmdk() {
 							}
 						}
 						active := v.cmdScope == scope.id
-						bg, icCol, txCol := s.Transparent, p.Muted, p.Ink.Alpha(.76)
+						bg, icCol, txCol := s.Transparent, p.Subtle, p.Muted
+						fw := s.Regular
 						if active {
-							bg, icCol, txCol = p.Active, p.Ink, p.Ink
+							bg, icCol, txCol = p.Layer, p.AccentInk, p.Ink
+							if p.Dark {
+								bg = p.Elevated
+							}
+							fw = s.Semibold
 						}
 						action(scope.label, func() {
 							v.cmdScope = scope.id
@@ -351,10 +382,10 @@ func (v *View) cmdk() {
 						}).Style(
 							wide, s.Height(32), s.PaddingX(10), s.Radius(8), s.Gap(8),
 							middle, s.Justify(s.Start), s.Background(bg),
-							s.Hover(s.Background(p.Elevated)),
+							s.Hover(s.Background(p.Elevated.Alpha(.65))),
 						).Children(func() {
 							v.icon(scope.ic, 14, icCol)
-							txt(scope.label, 12.5, txCol).Style(grow, s.FontWeight(s.Medium))
+							txt(scope.label, 12.5, txCol).Style(grow, s.FontWeight(fw))
 							if count > 0 {
 								txt(fmt.Sprintf("%d", count), 11, p.Subtle)
 							}
@@ -430,9 +461,7 @@ func (v *View) cmdk() {
 											}
 										}
 										if cat != "" {
-											ui.Box().Style(s.Padding(1, 6), s.Radius(10), s.Background(p.Elevated)).Children(func() {
-												txt(cat, 10, p.Muted).Style(s.FontWeight(s.Medium))
-											})
+											pillBadge(cat, 10, 19, 7, p.Elevated, p.Muted)
 										}
 									})
 									if sub != "" {
@@ -451,7 +480,7 @@ func (v *View) cmdk() {
 		})
 
 		line(p)
-		ui.Row().Style(wide, s.Padding(8, 16), s.Background(p.Chrome), middle).Children(func() {
+		ui.Row().Style(wide, s.Padding(8, 16), s.Background(railBg), middle).Children(func() {
 			txt("↑ ↓ 选择   ·   ↵ 打开   ·   ESC 关闭", 11.5, p.Subtle)
 		})
 	})

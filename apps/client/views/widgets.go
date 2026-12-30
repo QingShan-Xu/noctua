@@ -18,6 +18,62 @@ var (
 	wide   = s.Width(s.Fill)
 	grow   = s.Of(s.Grow(1), s.MinWidth(0))
 	middle = s.Align(s.Center)
+
+	// Critically-damped ("润、克制") native MyGo GPU motion presets (Bounce: 0).
+	microAnim = ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut, Oklab: true}
+	microTr   = ui.Animate(&ui.Transition{Animation: microAnim})
+
+	coverLiftTr = ui.Animate(&ui.Transition{
+		Animation: ui.Animation{Spring: ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: 0}},
+		Pose:      true,
+		Shadow:    true,
+	})
+
+	glideSpring = ui.Animation{Spring: ui.SpringOptions{Duration: 260 * time.Millisecond, Bounce: 0}, Oklab: true}
+
+	washAnim = ui.Animation{Duration: 420 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true, Oklab: true}
+
+	numericRoll = ui.ContentTransition{
+		Numeric:   true,
+		Animation: ui.Animation{Spring: ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: 0}},
+	}
+
+	softCrossfade = ui.ContentTransition{
+		Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut},
+	}
+
+	sheetTr = ui.Animate(&ui.Transition{
+		Animation:    ui.Animation{Spring: ui.SpringOptions{Duration: 280 * time.Millisecond, Bounce: 0}},
+		ExitDuration: 150 * time.Millisecond,
+		ExitEase:     ui.EaseIn,
+	})
+
+	modalTr = ui.Animate(&ui.Transition{
+		Animation:    ui.Animation{Spring: ui.SpringOptions{Duration: 220 * time.Millisecond, Bounce: 0}},
+		ExitDuration: -1,
+	})
+
+	backdropTr = ui.Animate(&ui.Transition{
+		Animation:    ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut},
+		ExitDuration: 120 * time.Millisecond,
+		ExitEase:     ui.EaseIn,
+	})
+
+	modalBackdropTr = ui.Animate(&ui.Transition{
+		Animation:    ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut},
+		ExitDuration: -1,
+	})
+)
+
+// Shared-element geometry match keys for smooth native GPU indicator glides.
+type (
+	navPillMatch         struct{}
+	heroDotMatch         struct{}
+	storeChannelBarMatch struct{}
+	rankTabBarMatch      struct{}
+	shelfTabBarMatch     struct{}
+	settingsNavMatch     struct{}
+	noteBookNavMatch     struct{}
 )
 
 // iconMotion holds lightweight per-slot Kubai hover progress for native GPU playback.
@@ -116,6 +172,33 @@ func kicker(label string, c s.Color) {
 	txt(label, 11, c).Style(s.FontWeight(s.Semibold), s.LetterSpacing(1.2))
 }
 
+// pillBadge draws a pill badge with exact horizontal and vertical centering.
+// Uses ui.Row (horizontal main axis) with Align(Center) and Justify(Center) so
+// labels never drift to the top edge of a column-oriented Box.
+func pillBadge(label string, fontSize, height, padX float32, bg, fg s.Color, extra ...s.Attr) {
+	attrs := make([]s.Attr, 0, 8+len(extra))
+	attrs = append(attrs,
+		s.Height(height), s.PaddingX(padX), s.Radius(height/2),
+		middle, s.Justify(s.Center), s.NoShrink(true),
+		s.Background(bg),
+	)
+	attrs = append(attrs, extra...)
+	ui.Row().Style(attrs...).Children(func() {
+		txt(label, fontSize, fg).Style(s.FontWeight(s.Semibold))
+	})
+}
+
+func (v *View) magPillColors(m magBook) (bg, fg s.Color) {
+	p := v.pal
+	if p.Dark {
+		if m.AccentHex != "" {
+			return m.accentColor().Alpha(.16), m.accentColor()
+		}
+		return p.Accent.Alpha(.16), p.AccentInk
+	}
+	return m.ambientColor().Alpha(.10), m.ambientColor()
+}
+
 func line(p design.Palette) {
 	ui.Box().Style(wide, s.Height(1), s.Background(p.Line), s.NoShrink(true))
 }
@@ -127,7 +210,11 @@ func vline(p design.Palette) {
 func gap(height float32) { ui.Box().Style(s.Height(height), s.NoShrink(true)) }
 
 func action(label string, click func()) ui.Element {
-	return ui.ButtonBase().Label(label).OnClick(click).Style(s.NoShrink(true), s.Cursor(s.CursorPointer), s.Pressed(s.Opacity(.68)))
+	return ui.ButtonBase().Label(label).OnClick(click).Style(
+		s.NoShrink(true), s.Cursor(s.CursorPointer),
+		s.Pressed(s.Opacity(.72)),
+		microTr,
+	)
 }
 
 func (v *View) iconButton(label, name string, fn func()) {
@@ -135,6 +222,7 @@ func (v *View) iconButton(label, name string, fn func()) {
 	action(label, fn).Style(
 		s.Size(32), s.Radius(8), s.Align(s.Center), s.Justify(s.Center),
 		s.Hover(s.Background(p.Elevated)),
+		s.Pressed(s.Scale(0.95)),
 	).Tooltip(label).Children(func() {
 		v.icon(name, 16, p.Muted)
 	})
@@ -154,6 +242,7 @@ func (v *View) circleIconButton(label, name string, active bool, fn func()) {
 		s.Size(36), s.Radius(18), s.Align(s.Center), s.Justify(s.Center),
 		s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
 		s.Hover(s.Background(p.Active)),
+		s.Pressed(s.Scale(0.95)),
 	).Tooltip(label).Children(func() {
 		v.icon(name, 16, fg)
 	})
@@ -171,6 +260,7 @@ func (v *View) chip(label string, on bool, fn func()) {
 		s.Height(30), s.PaddingX(12), s.Radius(15),
 		s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
 		s.Hover(s.Background(p.Elevated)),
+		s.Pressed(s.Scale(0.97)),
 	).Children(func() {
 		weight := s.Medium
 		if on {
@@ -189,7 +279,8 @@ func (v *View) button(label, name string, primary bool, fn func()) {
 	el := action(label, fn).Style(
 		s.Height(36), s.PaddingX(16), s.Radius(11), s.Gap(7),
 		s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
-		s.Hover(s.Opacity(.88), s.Translate(0, -1)),
+		s.Hover(s.Opacity(.90), s.Y(-1)),
+		s.Pressed(s.Scale(0.975), s.Y(0)),
 	)
 	if primary {
 		el = el.Style(s.Shadow(s.BoxShadow{Y: 2, Blur: 8, Color: s.RGBA(0, 0, 0, .14)}))
@@ -214,7 +305,8 @@ func (v *View) compactButton(label, name string, primary bool, fn func()) {
 	action(label, fn).Style(
 		s.Height(30), s.PaddingX(12), s.Radius(10), s.Gap(6),
 		s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
-		s.Hover(s.Opacity(.88)),
+		s.Hover(s.Opacity(.90)),
+		s.Pressed(s.Scale(0.975)),
 	).Children(func() {
 		if name != "" {
 			v.icon(name, 14, fg)
@@ -231,6 +323,7 @@ func (v *View) field(sig *ui.Signal[string], hint string, secure bool) *ui.TextI
 		s.Padding(8, 12), s.BorderWidth(1), s.BorderColor(p.LineStrong),
 		s.FontSize(14), s.TextColor(p.Ink), s.PlaceholderColor(p.Subtle),
 		s.Focused(s.BorderColor(p.Accent)),
+		microTr,
 	).Label(hint)
 	return t
 }
@@ -250,20 +343,27 @@ func (v *View) sheet(w float32, fn func()) {
 	p := v.pal
 	v.backdrop(v.Back)
 	w = min(w, v.w)
-	ui.Column().Style(
+	bg := p.Base
+	if p.Dark {
+		bg = s.Hex("#141418")
+	}
+	ui.Row().Style(
 		s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Right(0), s.Width(w),
-		s.Background(p.Chrome), s.BorderWidth(1), s.BorderColor(p.Line),
-		s.Shadow(s.BoxShadow{X: -6, Blur: 36, Color: s.RGBA(0, 0, 0, .38)}),
+		s.Background(bg),
+		s.Shadow(s.BoxShadow{X: -8, Blur: 40, Color: s.RGBA(0, 0, 0, .42)}),
+		s.Enter(s.X(22), s.Opacity(0)),
+		s.Exit(s.X(18), s.Opacity(0)),
+		sheetTr,
 	).Children(func() {
-		ui.ScrollView().Style(fill).Children(func() {
-			ui.Column().Style(wide, s.Padding(24), s.Gap(18)).Children(fn)
+		ui.Box().Style(s.Width(1), s.Height(s.Fill), s.Background(p.LineStrong), s.NoShrink(true))
+		ui.ScrollView().Style(grow, s.Height(s.Fill), s.MinHeight(0)).Children(func() {
+			ui.Column().Style(wide, s.Padding(24, 26), s.Gap(18)).Children(fn)
 		})
 	})
 }
 
 func TabIcon(i int) []byte {
-	names := []string{"home", "library", "notebook-text", "settings"}
-	svg := design.Icon(names[i%len(names)])
+	svg := design.Icon(spaceIcons[i%len(spaceIcons)])
 	var b bytes.Buffer
 	if png.Encode(&b, svg.Image(72, 72, color.Black)) != nil {
 		return nil

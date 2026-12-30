@@ -65,25 +65,77 @@ func TestClient(t *testing.T) {
 		}
 	}
 
-	t.Run("HomeAndRanking", func(t *testing.T) {
+	t.Run("CleanEmptyStart", func(t *testing.T) {
+		if len(v.Books) != 0 {
+			t.Fatalf("expected clean empty startup with 0 books, got %d", len(v.Books))
+		}
+		if len(v.Plugins) != 0 {
+			t.Fatalf("expected clean empty startup with 0 plugins, got %+v", v.Plugins)
+		}
+		check("首页", "书库", "书架", "笔记", "设置", "书库为空", "导入图书", "安装书源插件")
+		if u.HasText("逍遥游") || u.HasText("三体") {
+			t.Fatalf("clean empty start must never render mock or seeded books: %v", u.Texts())
+		}
+		// Verify the mathematical wireframe illustration stays strictly achromatic and subtly animates over time.
+		img0 := u.Image()
+		u.Advance(2 * time.Second)
+		img1 := u.Image()
+		var movedPixels int
+		b := img0.Bounds()
+		for y := b.Dy()/2 - 120; y <= b.Dy()/2; y++ {
+			for x := b.Dx()/2 - 90; x <= b.Dx()/2 + 90; x++ {
+				p0 := img0.RGBAAt(x, y)
+				p1 := img1.RGBAAt(x, y)
+				if p0 != p1 {
+					movedPixels++
+				}
+				// Ensure achromatic monochrome drafting lines (no saturated color fills or blue glow).
+				maxCh := max(int(p1.R), max(int(p1.G), int(p1.B)))
+				minCh := min(int(p1.R), min(int(p1.G), int(p1.B)))
+				if maxCh-minCh > 12 {
+					t.Fatalf("empty-state mathematical wireframe should remain achromatic, got pixel %v at (%d,%d)", p1, x, y)
+				}
+			}
+		}
+		if movedPixels == 0 {
+			t.Fatal("expected subtle continuous wireframe animation to advance pixels across 2s")
+		}
+		click("书库")
+		check("书库暂无内容", "安装书源插件", "排行榜", "暂无榜单数据")
+		click("书架")
+		check("书架为空", "导入图书")
+		click("笔记")
+		check("暂无笔记")
+		click("首页")
+		check("书库为空")
+	})
+
+	// Seed two local books explicitly to exercise Home, Shelf, FTS5, Reader, Notes, and Settings.
+	if err := Seed(c.Local, dir); err != nil {
+		t.Fatal(err)
+	}
+	v.Refresh()
+	u.Frame()
+	waitFor(t, u, func() bool { return len(v.Books) == 2 && u.HasText("逍遥游") })
+
+	t.Run("HomeAndStore", func(t *testing.T) {
 		if len(v.Books) != 2 || v.Books[0].Title != "逍遥游" || v.Books[1].Title != "赤壁赋" {
-			t.Fatalf("unexpected initial library: %d titles", len(v.Books))
+			t.Fatalf("unexpected seeded library: %d titles", len(v.Books))
 		}
 		for _, b := range v.Books {
 			if b.CoverHash == "" || b.AmbientColor == "" || b.Progress != nil {
 				t.Fatal("expected a jacket and no synthetic progress")
 			}
 		}
-		check("首页", "书架", "笔记", "设置", "排行榜", "精选推荐", "更多推荐", "逍遥游", "赤壁赋", "开始阅读")
-		foundZlib := false
-		for _, pl := range v.Plugins {
-			if pl.Manifest.ID == "noctua.zlibrary" && pl.Enabled {
-				foundZlib = true
-			}
+		check("首页", "书库", "书架", "笔记", "设置", "书摘", "逍遥游", "开始阅读", "未连接外部书源")
+		if u.HasExactText("排行榜") {
+			t.Fatal("Home must stay serene without the Ranking rail; Ranking belongs in 书库")
 		}
-		if !foundZlib {
-			t.Fatalf("expected bundled noctua.zlibrary plugin to be installed and enabled, got %+v", v.Plugins)
-		}
+		// Navigate to 书库 (Store) and verify categories + empty honest Ranking rail live there.
+		click("书库")
+		check("排行榜", "热门", "推荐", "新书", "口碑", "全部分类", "书库暂无内容")
+		click("首页")
+		check("书摘", "开始阅读")
 	})
 
 	t.Run("SpacesAndFolders", func(t *testing.T) {
@@ -165,7 +217,7 @@ func TestClient(t *testing.T) {
 
 	t.Run("Settings", func(t *testing.T) {
 		click("设置")
-		check("Z-Library 插件", "登录 Z-Library", "导入 Legado JSON", "正文净化")
+		check("已安装插件", "安装插件", "尚未安装任何插件", "导入 Legado JSON", "正文净化")
 		click("同步与设备")
 		check("同步与加密", "立即同步", "Kindle")
 		click("AI 模型")
@@ -382,8 +434,11 @@ func TestMultiSourceProgressiveDisclosureUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Local.Close()
+	if err := EnsureBundledPlugins(c.Local, dir); err != nil {
+		t.Fatalf("install zlibrary fixture: %v", err)
+	}
 
-	v, err := views.New(c, views.Home)
+	v, err := views.New(c, views.Store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -510,8 +565,8 @@ func TestMultiSourceProgressiveDisclosureUI(t *testing.T) {
 	}
 	v.Refresh()
 	u.Frame()
-	if err := u.Click("首页"); err != nil {
-		t.Fatalf("return home: %v", err)
+	if err := u.Click("书库"); err != nil {
+		t.Fatalf("return to store: %v", err)
 	}
 	waitFor(t, u, func() bool { return !u.HasText("星海书阁") && u.HasText("热门") && u.HasText("口碑") })
 
@@ -523,4 +578,350 @@ func TestMultiSourceProgressiveDisclosureUI(t *testing.T) {
 	u.Type("银河")
 	waitFor(t, u, func() bool { return u.HasText("星海书阁 +1 源") })
 	u.Key(0, ui.KeyEscape)
+}
+
+func TestReaderOpensInDedicatedWindow(t *testing.T) {
+	t.Setenv("NOCTUA_OFFLINE", "1")
+	dir := t.TempDir()
+	c, err := Connect(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Local.Close()
+	if err := Seed(c.Local, dir); err != nil {
+		t.Fatal(err)
+	}
+
+	mainView, err := views.New(c, views.Home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var openedBook model.Book
+	var openedCount int
+	mainView.OpenBookWindow = func(b model.Book, _ *model.Locator) {
+		openedBook = b
+		openedCount++
+	}
+
+	u := ui.NewTester(mainView.Build, 1320, 840)
+	defer u.Close()
+	defer mainView.Close()
+	u.SetTitleBar(ui.TitleBar{Height: 52, Left: 78, Bottom: 31, ControlsLeft: 18})
+
+	// Clicking 开始阅读 delegates to the dedicated reader window hook and keeps the main window on Home.
+	if err := u.Click("开始阅读"); err != nil {
+		t.Fatalf("click 开始阅读: %v", err)
+	}
+	if openedCount != 1 || openedBook.Title != "逍遥游" {
+		t.Fatalf("expected dedicated window open for 逍遥游, got count=%d title=%q", openedCount, openedBook.Title)
+	}
+	if mainView.Reader != nil || !u.HasText("书摘") {
+		t.Fatalf("main window must stay on Home while book opens in its own window")
+	}
+
+	// Verify ReaderOnly view loads the book directly, supports turning pages, and fires sync/prefs callbacks.
+	rv, err := views.New(c, views.Home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var synced, prefsSynced bool
+	rv.ReaderOnly = true
+	rv.InitialBook = &openedBook
+	rv.OnBookSync = func() { synced = true }
+	rv.OnPrefsChanged = func(model.ReaderPreferences) { prefsSynced = true }
+
+	ru := ui.NewTester(rv.Build, 1040, 780)
+	defer ru.Close()
+	defer rv.Close()
+
+	if rv.Reader == nil || ru.HasExactText("精选推荐") {
+		t.Fatalf("ReaderOnly view must render only the book canvas")
+	}
+	ru.Key(0, ui.KeyRight)
+	ru.ClickAt(ui.Point{X: 520, Y: 390})
+	ru.Advance(time.Second)
+	if err := ru.Click("Aa"); err != nil {
+		t.Fatalf("open Aa in reader window: %v", err)
+	}
+	if err := ru.Click("True Night"); err != nil {
+		t.Fatalf("switch surface in reader window: %v", err)
+	}
+	if !prefsSynced {
+		t.Fatal("expected reader surface change to sync preferences back to main window")
+	}
+	rv.Close()
+	if !synced {
+		t.Fatal("expected closing reader window to sync progress back to main window")
+	}
+}
+
+func TestBadgesAlignedAndMotionAnimates(t *testing.T) {
+	t.Setenv("NOCTUA_OFFLINE", "1")
+	dir := t.TempDir()
+	c, err := Connect(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Local.Close()
+	if err := Seed(c.Local, dir); err != nil {
+		t.Fatal(err)
+	}
+	catalogPkg := writeTestPlugin(t, "plug.motion", "星海测试书库", `
+		export function discover(category, page){
+			return [
+				{book_url:"m:1",title:"深空纪元",authors:["林远"],channel:"publish",format:"epub",year:"2024",latest_chapter:"9.5★",description:"跨越光年的文明史诗与人类命运思辨。",tags:["科幻"]},
+				{book_url:"m:2",title:"丝路行记",authors:["陈墨"],channel:"publish",format:"epub",year:"2023",latest_chapter:"9.2★",description:"沿着古老商道重走东西方文明交汇之处。",tags:["历史"]},
+				{book_url:"m:3",title:"时间褶皱",authors:["周宁"],channel:"publish",format:"epub",year:"2022",latest_chapter:"9.1★",description:"在相对论边界重新审视记忆与时间。",tags:["哲学"]},
+				{book_url:"m:4",title:"长安风物",authors:["沈禾"],channel:"publish",format:"epub",year:"2021",latest_chapter:"9.0★",description:"市井烟火与盛唐制度交织的历史画卷。",tags:["历史"]},
+				{book_url:"m:5",title:"群星低语",authors:["陆辰"],channel:"publish",format:"epub",year:"2024",latest_chapter:"9.4★",description:"遥远星环深处的信号唤醒沉睡的方舟。",tags:["科幻"]},
+				{book_url:"m:6",title:"青铜铭文",authors:["许安"],channel:"publish",format:"epub",year:"2020",latest_chapter:"8.9★",description:"从器物铭文读懂礼乐文明的源流。",tags:["历史"]},
+				{book_url:"m:7",title:"轨道灯塔",authors:["江澄"],channel:"publish",format:"epub",year:"2023",latest_chapter:"9.3★",description:"拉格朗日点守塔人的孤独与守望。",tags:["科幻"]},
+				{book_url:"m:8",title:"江山舆图",authors:["顾言"],channel:"publish",format:"epub",year:"2019",latest_chapter:"9.1★",description:"从古地图线条看懂山河变迁与王朝兴替。",tags:["历史"]}
+			]
+		}
+	`)
+	if _, err := c.Local.InstallPlugin(t.Context(), plugin.InstallRequest{Path: catalogPkg}); err != nil {
+		t.Fatal(err)
+	}
+
+	v, err := views.New(c, views.Home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := ui.NewTester(v.Build, 1320, 840)
+	defer u.Close()
+	defer v.Close()
+	u.SetTitleBar(ui.TitleBar{Height: 52, Left: 78, Bottom: 31, ControlsLeft: 18})
+	waitFor(t, u, func() bool { return u.HasText("深空纪元") && u.HasText("丝路行记") && u.HasText("精选推荐") })
+	u.Advance(time.Second)
+
+	// 1. Verify badge ink is vertically centered inside its pill background (regression for
+	// column-oriented ui.Box pinning badge text to the top edge).
+	checkBadgeCentered := func(label string) {
+		t.Helper()
+		r, ok := u.Find(label)
+		if !ok {
+			t.Fatalf("badge text %q not found", label)
+		}
+		img := u.Image()
+		b := img.Bounds()
+		// Scan a small vertical strip around the text to detect the pill background
+		// vs the brighter glyph ink pixels.
+		midX := int(r.X + r.W/2)
+		midY := int(r.Y + r.H/2)
+		y0 := max(b.Min.Y, int(r.Y)-16)
+		y1 := min(b.Max.Y-1, int(r.Y+r.H)+16)
+		bgRef := img.RGBAAt(midX, max(b.Min.Y, y0))
+		lum := func(x, y int) int {
+			px := img.RGBAAt(x, y)
+			return int(px.R) + int(px.G) + int(px.B)
+		}
+		bgLum := int(bgRef.R) + int(bgRef.G) + int(bgRef.B)
+		// Walk contiguously outward from midY so adjacent lines of text below the badge
+		// are never mistaken for part of the pill background.
+		pillTop, pillBot := -1, -1
+		if lum(midX, midY)-bgLum > 12 {
+			pillTop, pillBot = midY, midY
+			for y := midY - 1; y >= y0 && lum(midX, y)-bgLum > 12; y-- {
+				pillTop = y
+			}
+			for y := midY + 1; y <= y1 && lum(midX, y)-bgLum > 12; y++ {
+				pillBot = y
+			}
+		}
+		if pillTop < 0 || pillBot-pillTop < 14 {
+			t.Fatalf("badge %q pill background not detected around %+v (top=%d bot=%d)", label, r, pillTop, pillBot)
+		}
+		inkTop, inkBot := -1, -1
+		for y := pillTop; y <= pillBot; y++ {
+			for x := max(b.Min.X, int(r.X)); x < min(b.Max.X, int(r.X+r.W)); x++ {
+				if lum(x, y)-bgLum > 110 {
+					if inkTop < 0 {
+						inkTop = y
+					}
+					inkBot = y
+				}
+			}
+		}
+		if inkTop < 0 {
+			t.Fatalf("badge %q ink pixels not detected inside pill [%d..%d]", label, pillTop, pillBot)
+		}
+		topMargin := inkTop - pillTop
+		botMargin := pillBot - inkBot
+		diff := topMargin - botMargin
+		if diff < 0 {
+			diff = -diff
+		}
+		if diff > 3 {
+			t.Fatalf("badge %q text not vertically centered: pill=[%d..%d] ink=[%d..%d] topMargin=%d botMargin=%d",
+				label, pillTop, pillBot, inkTop, inkBot, topMargin, botMargin)
+		}
+	}
+
+	checkBadgeCentered("古典散文 · 本地")
+	checkBadgeCentered("科幻")
+	checkBadgeCentered("历史")
+
+	// 2. Verify critically-damped GPU animations actually engage across key interactions.
+	assertAnimates := func(name string, act func()) {
+		t.Helper()
+		u.Advance(time.Second)
+		act()
+		if !u.Animating() {
+			t.Fatalf("expected %s to trigger native GPU transition", name)
+		}
+		u.Advance(time.Second)
+	}
+
+	assertAnimates("Home Left Showcase slide + Oklab wash + numeric roll", func() {
+		if err := u.Click("封面 2"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	assertAnimates("Home Quote crossfade + numeric roll", func() {
+		if err := u.Click("下一条书摘"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	assertAnimates("Home Featured picks numeric roll", func() {
+		if err := u.Click("下一组推荐"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	assertAnimates("Book detail sheet slide-in", func() {
+		if err := u.Click("详情"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	u.Key(0, ui.KeyEscape)
+	u.Advance(time.Second)
+
+	assertAnimates("Top navigation shared-element pill glide", func() {
+		if err := u.Click("书库"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	checkBadgeCentered("哲学")
+	assertAnimates("Store ranking underline glide", func() {
+		if err := u.Click("新书"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	assertAnimates("Command palette Enter float-in", func() {
+		u.Key(ui.Cmd, ui.KeyK)
+	})
+	u.Key(0, ui.KeyEscape)
+	u.Advance(time.Second)
+}
+
+func TestZeroUIPluginAuthFlowInSettings(t *testing.T) {
+	t.Setenv("NOCTUA_OFFLINE", "1")
+	dir := t.TempDir()
+	c, err := Connect(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Local.Close()
+	if err := EnsureBundledPlugins(c.Local, dir); err != nil {
+		t.Fatalf("install zlibrary fixture: %v", err)
+	}
+
+	// Install a completely custom third-party headless plugin (zero UI files, zero hardcoded views).
+	pkgDir := filepath.Join(t.TempDir(), "custom-auth")
+	if err := os.MkdirAll(pkgDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	const js = `
+		export function authStatus() {
+			const k = noctua.secrets.get("api_key")
+			return {
+				logged_in: Boolean(k),
+				account: k ? "reader@example.com" : "",
+				description: k ? "通过宿主加密密钥库托管" : ""
+			}
+		}
+		export function authStep(stepId, input) {
+			if (!stepId) {
+				return {
+					kind: "form",
+					step_id: "key_form",
+					submit_label: "连接测试书源",
+					fields: [
+						{ name: "api_key", label: "访问密钥", kind: "password", placeholder: "输入测试密钥", required: true }
+					]
+				}
+			}
+			if (!input || input.api_key !== "FAKE-CUSTOM-KEY") {
+				return {
+					kind: "form",
+					step_id: "key_form",
+					submit_label: "连接测试书源",
+					message: "密钥无效",
+					fields: [
+						{ name: "api_key", label: "访问密钥", kind: "password", placeholder: "输入测试密钥", required: true }
+					]
+				}
+			}
+			noctua.secrets.set("api_key", input.api_key)
+			return { kind: "done", status: authStatus() }
+		}
+		export function discover() { return [] }
+	`
+	sum := fmt.Sprintf("%x", sha256.Sum256([]byte(js)))
+	manifest := fmt.Sprintf(`{"id":"custom.headless","name":"云端测试源","version":"1.0.0","description":"Zero-UI auth fixture","entrypoint":"main.js","capabilities":["content_source"],"permissions":["secrets"],"sha256":%q}`, sum)
+	if err := os.WriteFile(filepath.Join(pkgDir, "main.js"), []byte(js), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkgDir, "plugin.json"), []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Local.InstallPlugin(context.Background(), plugin.InstallRequest{Path: pkgDir}); err != nil {
+		t.Fatalf("install custom plugin: %v", err)
+	}
+
+	v, err := views.New(c, views.Home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := ui.NewTester(v.Build, 1320, 840)
+	defer u.Close()
+	defer v.Close()
+	u.SetTitleBar(ui.TitleBar{Height: 52, Left: 78, Bottom: 31, ControlsLeft: 18})
+
+	if err := u.Click("设置"); err != nil {
+		t.Fatalf("open settings: %v", err)
+	}
+	u.Advance(time.Second)
+
+	// Both Z-Library (upgraded to zero-UI auth) and our brand-new third-party plugin
+	// render their declarative native forms via the single generic host renderer.
+	for _, want := range []string{"Z-Library 插件", "登录 Z-Library", "Cookie 会话登录", "云端测试源 插件", "连接测试书源"} {
+		if !u.HasText(want) {
+			t.Fatalf("expected %q in Settings, visible: %v", want, u.Texts())
+		}
+	}
+
+	// Switch Z-Library to Cookie tab declaratively via generic tab switcher.
+	if err := u.Click("Cookie 会话登录"); err != nil {
+		t.Fatalf("click Cookie tab: %v", err)
+	}
+	if !u.HasText("保存会话并连接") {
+		t.Fatalf("expected cookie tab submit button, visible: %v", u.Texts())
+	}
+
+	// Sign into custom third-party plugin through the generic host form!
+	if err := u.Click("输入测试密钥"); err != nil {
+		t.Fatalf("focus custom key input: %v", err)
+	}
+	u.Type("FAKE-CUSTOM-KEY")
+	if err := u.Click("连接测试书源"); err != nil {
+		t.Fatalf("submit custom plugin auth: %v", err)
+	}
+	waitFor(t, u, func() bool { return u.HasText("reader@example.com") && u.HasText("退出登录") })
+
+	// Sign out through generic logout button and verify secret wiped.
+	if err := u.Click("退出登录"); err != nil {
+		t.Fatalf("click logout: %v", err)
+	}
+	waitFor(t, u, func() bool { return u.HasText("连接测试书源") && !u.HasText("reader@example.com") })
 }

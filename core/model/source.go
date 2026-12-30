@@ -205,9 +205,8 @@ type PluginManifest struct {
 	License      string             `json:"license,omitempty"`
 	Capabilities []PluginCapability `json:"capabilities"`
 	Icon         string             `json:"icon,omitempty"`
-	UI           string             `json:"ui,omitempty"`
 	Entrypoint   string             `json:"entrypoint"`
-	Permissions  []string           `json:"permissions,omitempty"` // e.g. "network:https", "storage:plugin"
+	Permissions  []string           `json:"permissions,omitempty"` // e.g. "network:https", "storage:plugin", "secrets", "auth:oauth"
 	SHA256       string             `json:"sha256,omitempty"`
 }
 
@@ -234,17 +233,15 @@ type PluginRegistryEntry struct {
 	Capabilities []PluginCapability `json:"capabilities"`
 	PackageURL   string             `json:"package_url"`
 	SHA256       string             `json:"sha256"`
-	HasUI        bool               `json:"has_ui"`
 }
 
 type InstalledPlugin struct {
-	Manifest    PluginManifest `json:"manifest"`
-	Enabled     bool           `json:"enabled"`
-	ShowOnHome  bool           `json:"show_on_home"`
-	HasUI       bool           `json:"has_ui"`
-	UIURL       string         `json:"ui_url,omitempty"`
-	Methods     []string       `json:"methods"`
-	InstalledAt int64          `json:"installed_at"`
+	Manifest     PluginManifest `json:"manifest"`
+	Enabled      bool           `json:"enabled"`
+	ShowOnHome   bool           `json:"show_on_home"`
+	SupportsAuth bool           `json:"supports_auth"`
+	Methods      []string       `json:"methods"`
+	InstalledAt  int64          `json:"installed_at"`
 }
 
 type PluginCallResult struct {

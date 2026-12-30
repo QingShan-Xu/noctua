@@ -116,7 +116,15 @@ func (v *View) jacket(b model.Book, w float32, bm *ui.Bitmap, fn func()) {
 			s.BoxShadow{Y: w * .06, Blur: w * .14, Spread: -w * .03, Color: s.RGBA(0, 0, 0, .34)},
 			s.BoxShadow{Y: 2, Blur: 5, Color: s.RGBA(0, 0, 0, .18)},
 		),
-		s.Hover(s.Translate(0, -2)),
+		s.Hover(
+			s.Y(-3),
+			s.Shadow(
+				s.BoxShadow{Y: w * .09, Blur: w * .20, Spread: -w * .03, Color: s.RGBA(0, 0, 0, .42)},
+				s.BoxShadow{Y: 4, Blur: 8, Color: s.RGBA(0, 0, 0, .22)},
+			),
+		),
+		s.Pressed(s.Y(-1), s.Scale(0.99)),
+		coverLiftTr,
 	).Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Clip(r, 4, func() {
 			if bm != nil {
@@ -163,35 +171,54 @@ func (v *View) shelf() {
 	}
 
 	ui.Column().Style(wide, grow, s.MinHeight(0)).Children(func() {
-		// Shelf toolbar: status filter pills + inline search + layout switch + folder/import buttons
-		ui.Row().DragWindow().Style(wide, s.Padding(14, v.pad), middle, s.Gap(8), s.Wrap(true)).Children(func() {
+		// Shelf toolbar: accent-blue underline status tabs + inline filter + layout switch + folder/import
+		ui.Row().DragWindow().Style(wide, s.Padding(12, v.pad), middle, s.Gap(12), s.Wrap(true)).Children(func() {
 			if inFolder {
 				action("全部书架", func() { v.folderID = ""; v.changed() }).Style(
-					s.Height(30), s.PaddingX(10), s.Radius(15), s.Gap(5),
-					s.Background(p.Elevated), s.BorderWidth(1), s.BorderColor(p.Line),
-					s.Hover(s.Background(p.Active)),
+					s.Height(28), s.PaddingX(9), s.Radius(8), middle, s.Gap(5),
+					s.Background(p.Layer), s.Hover(s.Background(p.Elevated)),
 				).Children(func() {
 					v.icon("chevron-left", 13.5, p.Ink)
 					txt("全部书架", 12.5, p.Ink).Style(s.FontWeight(s.Medium))
 				})
-				txt(activeCol.Name, 14, p.Ink).Style(s.FontWeight(s.Semibold), s.MarginLeft(4))
+				txt(activeCol.Name, 14.5, p.Ink).Style(s.FontWeight(s.Semibold))
+				ui.Box().Style(s.Width(1), s.Height(14), s.Background(p.Line))
 			}
 
-			v.chip("全部", v.shelfStatus == "", func() { v.shelfStatus = ""; v.changed() })
-			for _, item := range []struct{ id, name string }{{"reading", "在读"}, {"unread", "未读"}, {"finished", "读完"}} {
-				it := item
-				v.chip(it.name, v.shelfStatus == it.id, func() { v.shelfStatus = it.id; v.changed() })
-			}
+			ui.Row().Style(middle, s.Gap(14)).Children(func() {
+				for _, item := range []struct{ id, name string }{{"", "全部"}, {"reading", "在读"}, {"unread", "未读"}, {"finished", "读完"}} {
+					it := item
+					active := v.shelfStatus == it.id
+					fg := p.Muted
+					w := s.Regular
+					if active {
+						fg, w = p.Ink, s.Semibold
+					}
+					action(it.name, func() { v.shelfStatus = it.id; v.changed() }).Style(
+						s.Direction(s.Vertical), s.Align(s.Center), s.Padding(4, 2, 0, 2), s.Gap(5),
+					).Children(func() {
+						txt(it.name, 13.5, fg).Style(s.FontWeight(w))
+						ui.Box().Style(s.Width(18), s.Height(2)).Children(func() {
+							if active {
+								ui.Box().Style(
+									s.Width(18), s.Height(2), s.Radius(1), s.Background(p.AccentInk),
+									ui.Animate(&ui.Transition{Animation: glideSpring, Match: shelfTabBarMatch{}}),
+								)
+							}
+						})
+					})
+				}
+			})
 
 			ui.Spacer()
 
-			// Inline shelf filter
+			// Whisper-light inline shelf filter
 			ui.Row().Style(
-				s.Width(min(float32(210), max(float32(130), v.contentW*.22))),
-				s.Height(30), middle, s.Gap(7), s.PaddingX(11), s.Radius(15),
-				s.Background(p.Layer), s.BorderWidth(1), s.BorderColor(p.Line),
+				s.Width(min(float32(210), max(float32(130), v.contentW*.20))),
+				s.Height(30), middle, s.Gap(7), s.PaddingX(10), s.Radius(8),
+				s.Background(p.Layer.Alpha(.72)), s.BorderWidth(1), s.BorderColor(p.Line),
 			).Children(func() {
-				v.icon("search", 13.5, p.Muted)
+				v.icon("search", 13, p.Subtle)
 				ui.TextInputBase(v.filter).Placeholder("筛选书架").Style(
 					grow, s.Height(22), s.FontSize(12.5), s.TextColor(p.Ink), s.PlaceholderColor(p.Subtle),
 				).Label("筛选书架")
@@ -199,7 +226,7 @@ func (v *View) shelf() {
 
 			// Grid / List switcher
 			ui.Row().Style(
-				s.Padding(2), s.Gap(2), s.Radius(10),
+				s.Padding(2), s.Gap(2), s.Radius(8),
 				s.Background(p.Layer), s.BorderWidth(1), s.BorderColor(p.Line),
 			).Children(func() {
 				v.layoutToggle("网格视图", "layout-grid", !v.shelfListMode, func() { v.shelfListMode = false; v.changed() })
@@ -230,9 +257,10 @@ func (v *View) shelf() {
 					v.Refresh()
 				}
 			}
+			line(p)
 			ui.Row().Style(
-				wide, s.Padding(8, v.pad), middle, s.Gap(10),
-				s.Background(p.Chrome), s.BorderWidth(1), s.BorderColor(p.Line),
+				wide, s.Padding(10, v.pad), middle, s.Gap(10),
+				s.Background(p.Layer.Alpha(.65)),
 			).Children(func() {
 				v.icon("folder-plus", 16, p.AccentInk)
 				ui.Column().Style(s.Width(min(float32(280), v.contentW-220))).Children(func() {
@@ -272,22 +300,24 @@ func (v *View) shelf() {
 			}
 
 			if len(books) == 0 && len(folders) == 0 {
-				ui.Column().Style(wide, grow, middle, s.Justify(s.Center), s.Gap(12)).Children(func() {
-					v.icon("library", 32, p.Muted)
-					msg := "书架暂无图书"
-					if q != "" || v.shelfStatus != "" {
-						msg = "没有符合筛选条件的书或文件夹"
-					}
-					txt(msg, 17, p.Ink).Style(s.FontWeight(s.Semibold))
-					if q != "" || v.shelfStatus != "" {
-						v.compactButton("重置筛选", "", false, func() {
-							v.filter.Set("")
-							v.shelfStatus = ""
-							v.changed()
-						})
-					} else {
-						v.button("导入图书", "plus", true, v.Pick)
-					}
+				msg := "书架为空"
+				caption := "拖入 EPUB / TXT / PDF 本地文件即可导入书架。"
+				if q != "" || v.shelfStatus != "" {
+					msg = "没有符合筛选条件的书或文件夹"
+					caption = ""
+				}
+				ui.Column().Style(wide, grow, middle, s.Justify(s.Center)).Children(func() {
+					v.emptyState(wireShelf, 176, 114, msg, caption, func() {
+						if q != "" || v.shelfStatus != "" {
+							v.compactButton("重置筛选", "", false, func() {
+								v.filter.Set("")
+								v.shelfStatus = ""
+								v.changed()
+							})
+						} else {
+							v.button("导入图书", "plus", true, v.Pick)
+						}
+					})
 				})
 				return
 			}
@@ -298,8 +328,8 @@ func (v *View) shelf() {
 			}
 
 			availW := v.contentW - 2*v.pad
-			cols := max(2, int((availW+16)/182))
-			gutter := float32(16)
+			cols := max(2, int((availW+24)/190))
+			gutter := float32(24)
 			cardW := (availW - float32(cols-1)*gutter) / float32(cols)
 
 			// Large collections without folders use virtualized ui.List for 120Hz scrolling.
@@ -307,14 +337,14 @@ func (v *View) shelf() {
 				rows := slices.Collect(slices.Chunk(books, cols))
 				ui.List(rows, func(row []model.Book) string { return row[0].ID }, func(row []model.Book, _ ui.ListRow) {
 					v.bookCardGrid(row, availW)
-				}).RowHeight(262).RowStyle(s.Padding(8, v.pad)).Style(wide, grow, s.MinHeight(0))
+				}).RowHeight(274).RowStyle(s.Padding(10, v.pad)).Style(wide, grow, s.MinHeight(0))
 				return
 			}
 
 			ui.ScrollView().Style(wide, grow, s.MinHeight(0)).Children(func() {
-				ui.Column().Style(wide, s.Padding(18, v.pad, 36, v.pad), s.Gap(20)).Children(func() {
-					// Combined Shelf Grid: Folders first (with 2x2 miniature covers), then individual books!
-					ui.Row().Style(wide, s.Gap(gutter-.1), s.Wrap(true)).Children(func() {
+				ui.Column().Style(wide, s.Padding(24, v.pad, 44, v.pad), s.Gap(24)).Children(func() {
+					// Borderless Shelf Grid: tactile 2×2 folder collages + bare physical book covers
+					ui.Row().Style(wide, s.Gap(gutter-.1), s.Wrap(true), s.Align(s.Start)).Children(func() {
 						for _, col := range folders {
 							v.folderCard(col, cardW)
 						}
@@ -322,7 +352,8 @@ func (v *View) shelf() {
 							v.shelfBookCard(b, cardW)
 						}
 					})
-					txt(fmt.Sprintf("%d 个文件夹  ·  %d 本书  ·  拖入文件即可导入", len(folders), len(books)), 12, p.Subtle)
+					line(p)
+					txt(fmt.Sprintf("%d 个文件夹  ·  %d 本书  ·  拖入 EPUB / TXT / PDF 即可导入", len(folders), len(books)), 12, p.Subtle)
 				})
 			})
 		})
@@ -382,17 +413,19 @@ func (v *View) folderCard(col model.Collection, cardW float32) {
 		v.folderID = col.ID
 		v.changed()
 	}
-	miniW := min(float32(50), (cardW-42)/2)
+	stageW := min(float32(142), cardW-8)
+	miniW := min(float32(46), (stageW-30)/2)
 
 	ui.Column().Style(
-		s.Width(cardW), s.Radius(13), s.Overflow(s.Clip),
-		s.Background(p.Layer), s.BorderWidth(1), s.BorderColor(p.Line),
-		s.Hover(s.BorderColor(p.LineStrong)), s.Cursor(s.CursorPointer),
+		s.Width(cardW), s.Gap(10), s.Padding(4, 2, 12, 2), s.Cursor(s.CursorPointer),
 	).OnClick(openFolder).Children(func() {
-		// 2x2 miniature book collage inside an obsidian folder stage
+		// Tactile macOS folder container holding 2×2 miniature book covers (matches book cover height)
 		ui.Column().Style(
-			wide, s.Height(186), middle, s.Justify(s.Center),
-			s.Background(p.Chrome), s.Padding(14),
+			s.Width(stageW), s.Height(196), middle, s.Justify(s.Center),
+			s.Radius(14), s.Background(p.Layer), s.BorderWidth(1), s.BorderColor(p.Line),
+			s.Padding(12),
+			s.Hover(s.Background(p.Elevated.Alpha(.85)), s.BorderColor(p.LineStrong), s.Y(-2)),
+			coverLiftTr, microTr,
 		).Children(func() {
 			if len(members) == 0 {
 				v.icon("folder", 34, p.Subtle)
@@ -414,16 +447,16 @@ func (v *View) folderCard(col model.Collection, cardW float32) {
 			}
 		})
 
-		// Folder label footer
-		ui.Column().Style(wide, s.Padding(10, 12, 12, 12), s.Gap(4)).Children(func() {
+		// Borderless folder label directly beneath
+		ui.Column().Style(s.Width(stageW), s.Gap(3)).Children(func() {
 			ui.Row().Style(wide, middle, s.Gap(6)).Children(func() {
-				fSize := float32(15)
+				fSize := float32(14.5)
 				if v.IconStyle == design.IconLayered {
-					fSize = 18
+					fSize = 17
 				}
 				v.icon("folder", fSize, p.AccentInk)
-				txt(col.Name, 13.5, p.Ink).Style(grow, s.FontWeight(s.Semibold))
-				v.icon("chevron-right", 13, p.Subtle)
+				txt(col.Name, 13.5, p.Ink).Style(grow, s.Font(design.Serif), s.FontWeight(s.Semibold))
+				v.icon("chevron-right", 12.5, p.Subtle)
 			})
 			txt(fmt.Sprintf("文件夹 · %d 本书", len(members)), 11.5, p.Muted)
 		})
@@ -432,50 +465,36 @@ func (v *View) folderCard(col model.Collection, cardW float32) {
 
 func (v *View) shelfBookCard(book model.Book, cardW float32) {
 	p := v.pal
-	coverW := min(float32(114), cardW-36)
+	coverW := min(float32(130), cardW-12)
 	prog := percent(book)
+	openDetail := func() { v.detail = &book; v.changed() }
+
 	ui.Column().Style(
-		s.Width(cardW), s.Radius(13), s.Overflow(s.Clip),
-		s.Background(p.Layer), s.BorderWidth(1), s.BorderColor(p.Line),
-		s.Hover(s.BorderColor(p.LineStrong)),
-	).Children(func() {
-		ui.Column().Style(
-			wide, s.Height(186), middle, s.Justify(s.Center),
-		).Draw(func(pa *ui.Painter, r ui.Rect) {
-			alpha := float32(.15)
-			if !p.Dark {
-				alpha = .08
-			}
-			pa.FillGradient(r, ui.LinearGradient{
-				From:  design.Ambient(book).Alpha(alpha),
-				To:    p.Layer,
-				Angle: 180,
-			}, 0)
-		}).OnClick(func() { v.detail = &book; v.changed() }).Children(func() {
-			v.cover(book, coverW, func() { v.detail = &book; v.changed() })
+		s.Width(cardW), s.Gap(10), s.Padding(4, 2, 12, 2), s.Cursor(s.CursorPointer),
+	).OnClick(openDetail).Children(func() {
+		// Bare physical book cover floating directly on p.Base (zero outer gray box)
+		ui.Box().Style(s.Width(coverW), s.Height(196), s.Align(s.End), s.Justify(s.Start)).Children(func() {
+			v.cover(book, coverW, openDetail)
 		})
 
-		ui.Column().Style(wide, s.Padding(10, 12, 12, 12), s.Gap(3)).OnClick(func() {
-			v.detail = &book
-			v.changed()
-		}).Children(func() {
-			txt(book.Title, 13.5, p.Ink).Style(wide, s.FontWeight(s.Semibold))
+		ui.Column().Style(s.Width(coverW), s.Gap(3)).Children(func() {
+			txt(book.Title, 14, p.Ink).Style(wide, s.Font(design.Serif), s.FontWeight(s.Semibold))
 			txt(by(book), 11.5, p.Muted).Style(wide)
-			gap(3)
+			gap(2)
 			ui.Row().Style(wide, middle, s.Gap(8)).Children(func() {
-				ui.Box().Style(grow, s.Height(3)).Draw(func(pa *ui.Painter, r ui.Rect) {
-					pa.Fill(r, p.Ink.Alpha(.10), 2)
+				ui.Box().Style(grow, s.Height(2.5)).Draw(func(pa *ui.Painter, r ui.Rect) {
+					pa.Fill(r, p.Ink.Alpha(.11), 1.5)
 					if prog > 0 {
 						r.W *= float32(min(100, prog) / 100)
 						r.W = max(5, r.W)
-						pa.Fill(r, p.Accent, 2)
+						pa.Fill(r, p.Accent, 1.5)
 					}
 				})
 				label := "未读"
 				if book.Progress != nil {
 					label = fmt.Sprintf("%.0f%%", prog)
 				}
-				txt(label, 10.5, p.Subtle)
+				txt(label, 10.5, p.Subtle).Style(s.Font(design.Roman))
 			})
 		})
 	})
@@ -520,17 +539,15 @@ func (v *View) shelfList(folders []model.Collection, books []model.Book) {
 					prog := percent(book)
 					ui.Row().Style(
 						wide, s.Height(58), s.PaddingX(v.pad), s.Gap(12), middle,
-						s.Hover(s.Background(p.Layer)),
+						s.Hover(s.Background(p.Layer)), microTr,
 					).OnClick(func() { v.detail = &book; v.changed() }).Children(func() {
 						v.cover(book, 30, func() { v.Open(book, nil) })
 						ui.Column().Style(grow, s.Gap(2)).Children(func() {
 							txt(book.Title, 13.5, p.Ink).Style(wide, s.FontWeight(s.Semibold))
 							txt(by(book), 11.5, p.Muted).Style(wide)
 						})
-						ui.Row().Style(s.Width(68)).Children(func() {
-							ui.Box().Style(s.Padding(2, 7), s.Radius(5), s.Background(p.Elevated)).Children(func() {
-								txt(primaryFormat(book), 10.5, p.Muted).Style(s.FontWeight(s.Semibold))
-							})
+						ui.Row().Style(s.Width(68), middle).Children(func() {
+							pillBadge(primaryFormat(book), 10.5, 20, 7, p.Elevated, p.Muted, s.Radius(5))
 						})
 						ui.Row().Style(s.Width(130), middle, s.Gap(8)).Children(func() {
 							ui.Box().Style(s.Width(68), s.Height(3.5)).Draw(func(pa *ui.Painter, r ui.Rect) {
@@ -554,62 +571,75 @@ func (v *View) shelfList(folders []model.Collection, books []model.Book) {
 	})
 }
 
-func (v *View) details(b model.Book) {
-	p := v.pal
+func (v *View) details(initial model.Book) {
 	v.sheet(420, func() {
-		ui.Row().Style(wide, middle).Children(func() {
-			kicker("图书详情", p.Muted)
-			ui.Spacer()
-			v.iconButton("关闭", "x", v.Back)
-		})
-		ui.Row().Style(wide, middle, s.Gap(16)).Children(func() {
-			v.cover(b, 86, func() { v.Open(b, nil) })
-			ui.Column().Style(grow, s.Gap(6)).Children(func() {
-				txt(b.Title, 20, p.Ink).Style(wide, s.Font(design.Serif), s.FontWeight(s.Semibold))
-				txt(by(b), 13.5, p.Muted).Style(wide)
-				txt(progress(b)+"  ·  "+primaryFormat(b), 12, p.AccentInk)
-			})
-		})
-		if b.Description != "" {
-			ui.Text(b.Description).Style(wide, s.FontSize(13.5), s.TextColor(p.Muted), s.LineHeight(1.55))
-		}
-		v.button("打开阅读器", "book-open", true, func() { v.Open(b, nil) })
-		line(p)
-		ui.Column().Style(wide, s.Gap(6)).Children(func() {
-			kicker("文件与版本", p.Muted)
-			for _, f := range b.Files {
-				txt(fmt.Sprintf("%s  ·  %.1f KB", strings.ToUpper(f.Format), float64(f.FileSize)/1024), 12.5, p.Muted)
+		ui.Dynamic(func() {
+			v.dirty.Get()
+			v.syncLayoutAndPal()
+			b := initial
+			if v.detail != nil {
+				b = *v.detail
 			}
-		})
-		reload := func() {
-			v.Refresh()
-			if book, ok := v.find(b.ID); ok {
-				v.detail = &book
-				v.changed()
-			}
-		}
-		ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
-			v.compactButton("转为 EPUB", "sync", false, func() {
-				v.work(func(ctx context.Context) error { return v.Client.Convert(ctx, b.ID) }, reload)
-			})
-			if a := v.Client.Local; a != nil {
-				v.compactButton("补全元数据", "sparkles", false, func() {
-					v.work(func(ctx context.Context) error {
-						_, e := a.Store.EnrichMetadata(ctx, b.ID, library.EnrichConfig{FetchCover: true})
-						return e
-					}, reload)
+			p := v.pal
+			ui.Column().Style(wide, s.Gap(18)).Children(func() {
+				ui.Row().Style(wide, middle).Children(func() {
+					kicker("图书详情", p.Muted)
+					ui.Spacer()
+					v.iconButton("关闭", "x", v.Back)
 				})
-			}
-		})
-		if v.Client.Local != nil {
-			v.compactButton("发送至微信读书或 Kindle", "arrow-right", false, func() {
-				v.settingsTab = 2
-				v.Space = Settings
-				v.changed()
+				ui.Row().Style(wide, middle, s.Gap(16)).Children(func() {
+					v.cover(b, 86, func() { v.Open(b, nil) })
+					ui.Column().Style(grow, s.Gap(6)).Children(func() {
+						txt(b.Title, 20, p.Ink).Style(wide, s.Font(design.Serif), s.FontWeight(s.Semibold))
+						txt(by(b), 13.5, p.Muted).Style(wide)
+						txt(progress(b)+"  ·  "+primaryFormat(b), 12, p.AccentInk)
+					})
+				})
+				if b.Description != "" {
+					ui.Text(b.Description).Style(wide, s.FontSize(13.5), s.TextColor(p.Muted), s.LineHeight(1.55))
+				}
+				v.button("打开阅读器", "book-open", true, func() { v.Open(b, nil) })
+				line(p)
+				ui.Column().Style(wide, s.Gap(6)).Children(func() {
+					kicker("文件与版本", p.Muted)
+					for _, f := range b.Files {
+						txt(fmt.Sprintf("%s  ·  %.1f KB", strings.ToUpper(f.Format), float64(f.FileSize)/1024), 12.5, p.Muted)
+					}
+				})
+				reload := func() {
+					v.Refresh()
+					if book, ok := v.find(b.ID); ok {
+						v.detail = &book
+						v.changed()
+					}
+				}
+				ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+					v.compactButton("转为 EPUB", "sync", false, func() {
+						v.work(func(ctx context.Context) error { return v.Client.Convert(ctx, b.ID) }, reload)
+					})
+					if a := v.Client.Local; a != nil {
+						v.compactButton("补全元数据", "sparkles", false, func() {
+							v.work(func(ctx context.Context) error {
+								_, e := a.Store.EnrichMetadata(ctx, b.ID, library.EnrichConfig{FetchCover: true})
+								return e
+							}, reload)
+						})
+					}
+				})
+				if v.Client.Local != nil {
+					ui.Row().Style(middle).Children(func() {
+						v.compactButton("发送至微信读书或 Kindle", "arrow-right", false, func() {
+							bCopy := b
+							v.sendTarget = &bCopy
+							v.detail = nil
+							v.OpenSettings(2)
+						})
+					})
+					line(p)
+					v.folderMembership(b, reload)
+				}
 			})
-			line(p)
-			v.folderMembership(b, reload)
-		}
+		})
 	})
 }
 

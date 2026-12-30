@@ -8,8 +8,41 @@ import (
 	"github.com/heartleo/zlib/core/source"
 )
 
-func TestBuildHomeListsExcludesLocalBooksFromRanking(t *testing.T) {
+func sampleSourceCatalog() []model.SourceBook {
+	return []model.SourceBook{
+		{SourceID: zlibraryPluginID, SourceName: "Z-Library", BookURL: "z:1", Title: "三体", Authors: []string{"刘慈欣"}, Channel: "publish", Format: "epub", LatestChapter: "9.5★", Description: "地球往事三部曲开篇，描绘文明与宇宙法则。", Tags: []string{"科幻", "2008"}},
+		{SourceID: zlibraryPluginID, SourceName: "Z-Library", BookURL: "z:2", Title: "人类简史", Authors: []string{"尤瓦尔·赫拉利"}, Channel: "publish", Format: "epub", LatestChapter: "9.1★", Description: "从认知革命到科学革命的人类演进脉络。", Tags: []string{"历史", "2014"}},
+		{SourceID: zlibraryPluginID, SourceName: "Z-Library", BookURL: "z:3", Title: "银河帝国：基地", Authors: []string{"艾萨克·阿西莫夫"}, Channel: "publish", Format: "epub", LatestChapter: "9.3★", Description: "心理史学预言银河帝国的兴衰与重建。", Tags: []string{"科幻", "1951"}},
+		{SourceID: zlibraryPluginID, SourceName: "Z-Library", BookURL: "z:4", Title: "设计心理学", Authors: []string{"唐·诺曼"}, Channel: "publish", Format: "epub", LatestChapter: "8.9★", Description: "好设计藏在直觉与反馈的细节之中。", Tags: []string{"设计", "2015"}},
+		{SourceID: zlibraryPluginID, SourceName: "Z-Library", BookURL: "z:5", Title: "诡秘之主", Authors: []string{"爱潜水的乌贼"}, Channel: "webnovel", Format: "txt", LatestChapter: "9.6★", Description: "蒸汽与机械的浪潮中，谁能触及非凡？", Tags: []string{"玄幻", "2020"}},
+		{SourceID: zlibraryPluginID, SourceName: "Z-Library", BookURL: "z:6", Title: "宿命之环", Authors: []string{"爱潜水的乌贼"}, Channel: "webnovel", Format: "txt", LatestChapter: "9.2★", Description: "因蒂斯雾气里的命运齿轮再次转动。", Tags: []string{"玄幻", "2023"}},
+		{SourceID: zlibraryPluginID, SourceName: "Z-Library", BookURL: "z:7", Title: "凡人修仙传", Authors: []string{"忘语"}, Channel: "webnovel", Format: "txt", LatestChapter: "9.4★", Description: "一介山村少年以凡人之躯踏上漫漫仙途。", Tags: []string{"仙侠", "2013"}},
+		{SourceID: zlibraryPluginID, SourceName: "Z-Library", BookURL: "z:8", Title: "白夜行", Authors: []string{"东野圭吾"}, Channel: "publish", Format: "epub", LatestChapter: "9.2★", Description: "漫长黑夜里彼此守望的命运轨迹。", Tags: []string{"悬疑", "2017"}},
+		{SourceID: zlibraryPluginID, SourceName: "Z-Library", BookURL: "z:9", Title: "沉思录", Authors: []string{"马可·奥勒留"}, Channel: "publish", Format: "epub", LatestChapter: "9.0★", Description: "罗马帝国君王写给自己的理性自省笔记。", Tags: []string{"哲学", "2019"}},
+		{SourceID: zlibraryPluginID, SourceName: "Z-Library", BookURL: "z:10", Title: "雪中悍刀行", Authors: []string{"烽火戏诸侯"}, Channel: "webnovel", Format: "txt", LatestChapter: "9.3★", Description: "江湖庙堂交错下的纵马高歌。", Tags: []string{"玄幻", "2016"}},
+	}
+}
+
+func TestEmptyViewHasZeroMockContent(t *testing.T) {
 	v := &View{}
+	hero, spread, table, stream, ranked := v.buildHomeLists()
+	if len(hero) != 0 || len(spread) != 0 || len(table) != 0 || len(stream) != 0 || len(ranked) != 0 {
+		t.Fatalf("empty view must never fabricate lists: hero=%d spread=%d table=%d stream=%d ranked=%d",
+			len(hero), len(spread), len(table), len(stream), len(ranked))
+	}
+	sh, sq, sf, sr := v.buildHomeShowcase()
+	if len(sh) != 0 || len(sq) != 0 || len(sf) != 0 || len(sr) != 0 {
+		t.Fatalf("empty view must never fabricate showcase pools: hero=%d quotes=%d featured=%d reading=%d",
+			len(sh), len(sq), len(sf), len(sr))
+	}
+}
+
+func TestBuildHomeListsExcludesLocalBooksFromRanking(t *testing.T) {
+	catalog := sampleSourceCatalog()
+	v := &View{
+		zlibRec: catalog,
+		zlibPop: catalog,
+	}
 	v.Books = []model.Book{
 		{ID: "b1", Title: "逍遥游", Authors: []string{"庄子"}},
 		{ID: "b2", Title: "赤壁赋", Authors: []string{"东坡居士"}},
@@ -39,7 +72,14 @@ func TestBuildHomeListsExcludesLocalBooksFromRanking(t *testing.T) {
 }
 
 func TestBuildHomeListsCategorySyncsRanking(t *testing.T) {
-	v := &View{homeChannel: "webnovel", homeCategory: "玄幻", rankTab: 3}
+	catalog := sampleSourceCatalog()
+	v := &View{
+		homeChannel:  "webnovel",
+		homeCategory: "玄幻",
+		rankTab:      3,
+		zlibRec:      catalog,
+		zlibPop:      catalog,
+	}
 	_, spread, _, _, ranked := v.buildHomeLists()
 	if len(spread) == 0 || len(ranked) == 0 {
 		t.Fatalf("expected webnovel 玄幻 books, got spread=%d ranked=%d", len(spread), len(ranked))
@@ -48,6 +88,59 @@ func TestBuildHomeListsCategorySyncsRanking(t *testing.T) {
 		if m.Category != "玄幻" {
 			t.Fatalf("expected only 玄幻 in synced ranking, got %q (%q)", m.Title, m.Category)
 		}
+	}
+}
+
+func TestHomeBlocksAreStrictlyIndependent(t *testing.T) {
+	catalog := sampleSourceCatalog()
+	v := &View{
+		zlibRec: catalog,
+		zlibPop: catalog,
+	}
+	v.Books = []model.Book{
+		{ID: "b1", Title: "逍遥游", Authors: []string{"庄子"}},
+		{ID: "b2", Title: "赤壁赋", Authors: []string{"东坡居士"}},
+	}
+
+	titles := func(list []magBook) []string {
+		out := make([]string, len(list))
+		for i, m := range list {
+			out[i] = m.Title
+		}
+		return out
+	}
+	quoteTexts := func(list []homeQuote) []string {
+		out := make([]string, len(list))
+		for i, q := range list {
+			out[i] = q.Quote
+		}
+		return out
+	}
+
+	h0, q0, f0, r0 := v.buildHomeShowcase()
+	if len(h0) < 3 || len(q0) < 3 || len(f0) < 8 || len(r0) < 6 {
+		t.Fatalf("expected rich independent pools: hero=%d quotes=%d featured=%d reading=%d", len(h0), len(q0), len(f0), len(r0))
+	}
+
+	// Mutating heroIndex, quoteIndex, featuredPage, or store filters must NEVER alter any sibling block's pool.
+	v.heroIndex = 2
+	v.quoteIndex = 3
+	v.featuredPage = 2
+	v.homeChannel = "webnovel"
+	v.homeCategory = "玄幻"
+
+	h1, q1, f1, r1 := v.buildHomeShowcase()
+	if !slices.Equal(titles(h0), titles(h1)) {
+		t.Fatalf("hero pool mutated: %v vs %v", titles(h0), titles(h1))
+	}
+	if !slices.Equal(quoteTexts(q0), quoteTexts(q1)) {
+		t.Fatalf("quotes pool mutated")
+	}
+	if !slices.Equal(titles(f0), titles(f1)) {
+		t.Fatalf("featured pool mutated: %v vs %v", titles(f0), titles(f1))
+	}
+	if !slices.Equal(titles(r0), titles(r1)) {
+		t.Fatalf("reading shelf pool mutated: %v vs %v", titles(r0), titles(r1))
 	}
 }
 

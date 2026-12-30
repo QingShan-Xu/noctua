@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,12 +93,9 @@ func Seed(a *service.App, dir string) error {
 	return nil
 }
 
-// EnsureBundledPlugins installs the embedded Z-Library content-source plugin
-// once into the local library if it is not already installed.
+// EnsureBundledPlugins installs or upgrades the embedded Z-Library content-source
+// plugin into the local library while preserving existing user data and flags.
 func EnsureBundledPlugins(a *service.App, dir string) error {
-	if _, err := a.Plugins.Get("noctua.zlibrary"); err == nil {
-		return nil
-	}
 	tmp, err := os.MkdirTemp(dir, "bundled-zlibrary-")
 	if err != nil {
 		return err
@@ -116,6 +114,73 @@ func EnsureBundledPlugins(a *service.App, dir string) error {
 	if err != nil {
 		return err
 	}
+
+	var bundledManifest struct {
+		Version string `json:"version"`
+		SHA256  string `json:"sha256"`
+	}
+	if rawManifest, err := os.ReadFile(filepath.Join(tmp, "plugin.json")); err == nil {
+		_ = json.Unmarshal(rawManifest, &bundledManifest)
+	}
+
+	if existing, err := a.Plugins.Get("noctua.zlibrary"); err == nil {
+		// Already up to date with the bundled manifest.
+		if existing.SupportsAuth &&
+			strings.EqualFold(existing.Manifest.SHA256, bundledManifest.SHA256) &&
+			existing.Manifest.Version == bundledManifest.Version {
+			return nil
+		}
+		// Upgrade bundled plugin in-place while preserving data/, encrypted secrets, and user toggles.
+		prevEnabled := existing.Enabled
+		prevShow := existing.ShowOnHome
+		backupDir, err := os.MkdirTemp(dir, "zlibrary-data-bak-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(backupDir)
+		pluginRoot := filepath.Join(dir, "plugins", "noctua.zlibrary")
+		dataDir := filepath.Join(pluginRoot, "data")
+		secretsPath := filepath.Join(pluginRoot, ".secrets.enc")
+		var savedSecrets []byte
+		if raw, rerr := os.ReadFile(secretsPath); rerr == nil {
+			savedSecrets = raw
+		}
+		if entries, err := os.ReadDir(dataDir); err == nil {
+			for _, ent := range entries {
+				if ent.Type().IsRegular() {
+					if raw, rerr := os.ReadFile(filepath.Join(dataDir, ent.Name())); rerr == nil {
+						_ = os.WriteFile(filepath.Join(backupDir, ent.Name()), raw, 0600)
+					}
+				}
+			}
+		}
+		if err := a.UninstallPlugin("noctua.zlibrary"); err != nil {
+			return err
+		}
+		if _, err := a.InstallPlugin(context.Background(), plugin.InstallRequest{Path: tmp, SHA256: hash}); err != nil {
+			return err
+		}
+		if len(savedSecrets) > 0 {
+			_ = os.WriteFile(secretsPath, savedSecrets, 0600)
+		}
+		if entries, err := os.ReadDir(backupDir); err == nil {
+			for _, ent := range entries {
+				if ent.Type().IsRegular() {
+					if raw, rerr := os.ReadFile(filepath.Join(backupDir, ent.Name())); rerr == nil {
+						_ = os.WriteFile(filepath.Join(dataDir, ent.Name()), raw, 0600)
+					}
+				}
+			}
+		}
+		if !prevEnabled {
+			_, _ = a.SetPluginEnabled("noctua.zlibrary", false)
+		}
+		if !prevShow {
+			_, _ = a.SetPluginShowOnHome("noctua.zlibrary", false)
+		}
+		return nil
+	}
+
 	_, err = a.InstallPlugin(context.Background(), plugin.InstallRequest{Path: tmp, SHA256: hash})
 	return err
 }

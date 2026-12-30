@@ -18,6 +18,18 @@ import (
 )
 
 func (v *View) Open(b model.Book, loc *model.Locator) {
+	if v.OpenBookWindow != nil {
+		v.detail = nil
+		v.magDetail = nil
+		v.command = false
+		v.changed()
+		v.OpenBookWindow(b, loc)
+		return
+	}
+	v.openInline(b, loc)
+}
+
+func (v *View) openInline(b model.Book, loc *model.Locator) {
 	v.openSeq++
 	seq := v.openSeq
 	var ir *model.BookIR
@@ -98,8 +110,15 @@ func (v *View) overlay() {
 }
 
 func (v *View) save() {
+	if v.Reader == nil {
+		return
+	}
 	l := v.Reader.Locator()
-	v.fail(v.Client.Progress(v.ctx, model.ReadingProgress{BookID: v.Book.ID, Locator: l, Percent: l.TotalProgression * 100}))
+	if !v.fail(v.Client.Progress(v.ctx, model.ReadingProgress{BookID: v.Book.ID, Locator: l, Percent: l.TotalProgression * 100})) {
+		if v.OnBookSync != nil {
+			v.OnBookSync()
+		}
+	}
 }
 
 func (v *View) finish() {
@@ -108,10 +127,17 @@ func (v *View) finish() {
 		v.cancelSave = nil
 	}
 	v.stopAudio()
+	if v.Reader == nil {
+		v.panel = ""
+		return
+	}
 	v.save()
 	v.fail(v.Client.Record(v.ctx, model.ReadingSession{BookID: v.Book.ID, StartedAt: v.started.UnixMilli(), EndedAt: time.Now().UnixMilli()}))
 	v.Reader = nil
 	v.panel = ""
+	if v.OnBookSync != nil {
+		v.OnBookSync()
+	}
 }
 
 func (v *View) turn(d int) {
@@ -176,6 +202,12 @@ func (v *View) bars() {
 		middle, s.PaddingX(10), s.Gap(6), s.Opacity(v.hud.Get),
 	).Children(func() {
 		v.iconButton("退出阅读", "chevron-left", func() {
+			if v.ReaderOnly {
+				if v.Window != nil {
+					v.Window.Close()
+				}
+				return
+			}
 			if v.Router != nil {
 				v.Router.Back()
 			} else {
@@ -215,6 +247,9 @@ func (v *View) bars() {
 func (v *View) apply(p model.ReaderPreferences) {
 	r := v.Reader
 	v.preferences = p
+	if v.OnPrefsChanged != nil {
+		v.OnPrefsChanged(p)
+	}
 	r.Resize(p, float64(v.w), float64(v.h))
 	if !r.HUDVisible() {
 		r.ToggleHUD()
@@ -377,6 +412,9 @@ func (v *View) mark(color, note string) {
 	r.Clear()
 	v.panel = ""
 	v.Refresh()
+	if v.OnBookSync != nil {
+		v.OnBookSync()
+	}
 }
 
 func (v *View) ask(kind, q string) {
@@ -419,6 +457,7 @@ func (v *View) margin() {
 		s.Position(s.Absolute), s.Top(min(92, v.h*.12)), s.Right(16), s.Width(width),
 		s.MaxHeight(v.h*.8), s.Padding(20), s.Gap(14),
 		s.Background(p.Layer), s.Radius(16), s.BorderWidth(1), s.BorderColor(p.LineStrong),
+		s.Shadow(s.BoxShadow{Y: 16, Blur: 42, Color: s.RGBA(0, 0, 0, .42)}),
 	).Children(func() {
 		ui.Row().Style(wide, middle, s.Gap(8)).Children(func() {
 			if v.panel != "note" {

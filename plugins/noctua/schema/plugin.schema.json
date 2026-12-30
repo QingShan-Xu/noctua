@@ -27,11 +27,6 @@
       }
     },
     "icon": { "type": "string", "minLength": 1, "maxLength": 1024 },
-    "ui": {
-      "type": "string",
-      "maxLength": 240,
-      "pattern": "^ui/([A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$"
-    },
     "entrypoint": {
       "type": "string",
       "maxLength": 240,
@@ -40,7 +35,7 @@
     "permissions": {
       "type": "array",
       "uniqueItems": true,
-      "items": { "enum": ["network:https", "storage:plugin", "assist:local-tts", "export:markdown", "network:http", "storage:sandbox", "ui:webview"] }
+      "items": { "enum": ["network:https", "network:http", "storage:plugin", "storage:sandbox", "secrets", "auth:oauth", "assist:local-tts", "export:markdown"] }
     },
     "sha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" }
   },

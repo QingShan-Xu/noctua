@@ -196,7 +196,6 @@ UI 视觉体系全面推倒重做，底层经过验证的纯 Go 模块直接演�
 | --- | --- | --- |
 | `internal/ebookmeta` | 纯 Go 读写 EPUB / MOBI / AZW3 / FB2 / DOCX / PDF 元数据与封面、ISBN 扫描 | 扩展为 **书库心脏** 的全格式元数据与 Book IR 读取底座 |
 | `internal/metasource` | 豆瓣、Open Library、Goodreads、Google Books、WeRead 多源刮削与规范重命名 | 升级为入库时的**后台静默补全引擎**，同时在 Studio 保留字段级精细校对 |
-| `internal/zlib` | Z-Library EAPI 镜像同步、CDN 竞速、自动代理探测、Kindle SMTP 投递 | 封装为可选内容源 Provider 与 Kindle 外部投递出口 |
 | `internal/weread` | 微信读书扫码登录与 COS 直传 | 保留为 WeRead 外部设备兼容出口 |
 | `desktop/service_*.go` | 本地目录扫描、任务队列、SSE 广播、自动代理、SHA-256 自更新 | 抽离为平台无关的 `core/service` 层，统一供全端与 Server 调用 |
 
@@ -286,29 +285,9 @@ UI 视觉体系全面推倒重做，底层经过验证的纯 Go 模块直接演�
 | `books_fts` / `content_fts` | FTS5 虚拟表：书目/批注实时检索 + 按需正文全文检索 |
 | `ai_context` | 防剧透 AI 缓存表：`book_id`, `up_to_chapter`, `summary_json`, `characters_json`, `updated_at` |
 
-### 6.3 Plugin architecture
+### 6.3 插件体系
 
-The market publishes a static `registry.json` index of metadata, package
-locations and SHA-256 digests. Loading the index executes no code. An installed
-plugin owns its business logic, settings, authentication and account state.
-
-Each call starts a fresh MoeJS runtime and event loop with a 32 MiB JavaScript
-memory budget, a context deadline and dynamic code generation disabled.
-Relative ES modules resolve under the read-only package root. Web APIs provide
-fetch, streams, URLs and cancellation. The Node file APIs mount only the
-plugin's private data directory at `/data` through `os.Root`.
-
-A separate iframe or web view renders the package's `ui/` files. The injected
-`window.noctuaPlugin` bridge calls the same plugin's exports and sends events
-to the embedding client. A business response with `needsAuth` asks the client
-to open that plugin's UI. Core has no account form or service-specific API.
-
-Enabled `content_source` plugins register as providers. Optional exports are
-`search`, `discover`, `categories`, `getDetail`, `download`, `getTOC`,
-`getChapter`, `deliver`, `lookupMetadata` and `purify`. Acquisition imports
-a verified file through the normal library pipeline. Delivery exposes a
-temporary copy and selected metadata. See the
-[plugin contract](../plugins/noctua/README.md) for request and response shapes.
+插件架构、沙箱安全模型、清单规范与接入协议统一见 [插件体系架构文档](plugin-architecture.md)。
 
 ---
 
@@ -329,7 +308,6 @@ noctua/
 ├── internal/                   # 复用的现有底层包
 │   ├── ebookmeta/              # 电子书元数据与封面读写
 │   ├── metasource/             # 多源元数据刮削与重命名
-│   ├── zlib/                   # Z-Library EAPI 与 Kindle SMTP 投递
 │   ├── weread/                 # WeRead 登录与直传投递
 │   ├── config/                 # 配置与凭证边界
 │   └── cli/                    # CLI / TUI / MCP 入口

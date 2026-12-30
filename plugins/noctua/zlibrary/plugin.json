@@ -1,7 +1,7 @@
 {
   "id": "noctua.zlibrary",
   "name": "Z-Library",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Connect your Z-Library account to browse recommended reads, top charts, search the catalog, and download books directly into Noctua.",
   "author": "Noctua",
   "license": "MIT",
@@ -12,7 +12,8 @@
   "entrypoint": "main.js",
   "permissions": [
     "network:https",
-    "storage:plugin"
+    "storage:plugin",
+    "secrets"
   ],
-  "sha256": "26e44caef68846e4cd8b5c74f24f9dbfe7b0d830fddd695fff914cfce0efb2c7"
+  "sha256": "4e9577176b3b3a3c9bbe8f85890745567bf933de84525efecdcaf6711324939b"
 }

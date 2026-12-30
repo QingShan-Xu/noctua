@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -280,8 +281,6 @@ func (v *View) buildHomeLists() (hero, spread, table, stream, ranked []magBook) 
 		external = aggMag
 	case len(remoteRec) > 0:
 		external = remoteRec
-	default:
-		external = editorialShowcase
 	}
 
 	aggCategoryMatched := v.homeCategory != "" && v.homeAgg.Category == v.homeCategory && len(aggMag) > 0
@@ -320,11 +319,7 @@ func (v *View) buildHomeLists() (hero, spread, table, stream, ranked []magBook) 
 	case v.homeSource == "local":
 		hero = append(hero, localMag...)
 	case v.homeSource == "zlib":
-		if len(remoteRec) > 0 {
-			hero = append(hero, remoteRec...)
-		} else {
-			hero = append(hero, editorialShowcase...)
-		}
+		hero = append(hero, remoteRec...)
 	default:
 		hero = append(hero, localMag...)
 		for _, item := range external {
@@ -353,10 +348,8 @@ func (v *View) buildHomeLists() (hero, spread, table, stream, ranked []magBook) 
 		if len(remoteCat) > 0 {
 			pool = remoteCat
 			skipFilter = true
-		} else if len(remoteRec) > 0 {
-			pool = remoteRec
 		} else {
-			pool = editorialShowcase
+			pool = remoteRec
 		}
 	default:
 		if aggCategoryMatched {
@@ -420,23 +413,29 @@ func (v *View) buildHomeLists() (hero, spread, table, stream, ranked []magBook) 
 				rankPool = append(rankPool, aggMag...)
 			}
 		}
-		if len(rankPool) == 0 {
-			for _, m := range editorialShowcase {
-				if matchFilter(m) {
-					rankPool = append(rankPool, m)
-				}
-			}
-			if len(rankPool) == 0 {
-				rankPool = append(rankPool, editorialShowcase...)
-			}
-		}
 	case len(remoteCat) > 0:
 		rankPool = append(rankPool, remoteCat...)
 	case len(remotePop) > 0:
+		src := remotePop
 		if v.rankTab == 1 && len(remoteRec) > 0 {
+			src = remoteRec
+		}
+		for _, m := range src {
+			if matchFilter(m) {
+				rankPool = append(rankPool, m)
+			}
+		}
+		if len(rankPool) == 0 && v.homeChannel == "" && v.homeCategory == "" {
+			rankPool = append(rankPool, src...)
+		}
+	case len(remoteRec) > 0:
+		for _, m := range remoteRec {
+			if matchFilter(m) {
+				rankPool = append(rankPool, m)
+			}
+		}
+		if len(rankPool) == 0 && v.homeChannel == "" && v.homeCategory == "" {
 			rankPool = append(rankPool, remoteRec...)
-		} else {
-			rankPool = append(rankPool, remotePop...)
 		}
 	case len(aggMag) > 0:
 		for _, m := range aggMag {
@@ -444,17 +443,8 @@ func (v *View) buildHomeLists() (hero, spread, table, stream, ranked []magBook) 
 				rankPool = append(rankPool, m)
 			}
 		}
-		if len(rankPool) == 0 {
+		if len(rankPool) == 0 && v.homeChannel == "" && v.homeCategory == "" {
 			rankPool = append(rankPool, aggMag...)
-		}
-	default:
-		for _, m := range editorialShowcase {
-			if matchFilter(m) {
-				rankPool = append(rankPool, m)
-			}
-		}
-		if len(rankPool) == 0 {
-			rankPool = append(rankPool, editorialShowcase...)
 		}
 	}
 
@@ -535,83 +525,828 @@ func (v *View) magPrimaryCTA(m magBook) (label, ic string, fn func()) {
 	return
 }
 
-// home renders the fluid, floating-sheet macOS reading Home:
-//   - Left floating rounded canvas with a book-aura Portrait Cover Hero, airy
-//     pill filters, 3 open-breathing editorial bays, book table, and stream.
-//   - Right floating companion Ranking panel separated by open space instead
-//     of hard grid rules.
-func (v *View) home() {
-	p := v.pal
-	hero, spread, table, stream, ranked := v.buildHomeLists()
+// homeQuote represents a standalone literary excerpt shown in the independent
+// "书摘" block on Home (never coupled to the left showcase book).
+type homeQuote struct {
+	BookTitle  string
+	Author     string
+	Quote      string
+	Note       string
+	AmbientHex string
+	AccentHex  string
+	Book       *magBook
+	Annotation *model.Annotation
+}
 
-	sheetShadow := s.BoxShadow{Y: 2, Blur: 14, Color: s.RGBA(0, 0, 0, .05)}
-	if p.Dark {
-		sheetShadow = s.BoxShadow{Y: 4, Blur: 22, Color: s.RGBA(0, 0, 0, .30)}
+// buildHomeShowcase builds four strictly independent pools for the one-screen Home:
+//   - hero: left portrait showcase books (controlled solely by heroIndex)
+//   - quotes: standalone literary excerpts (controlled solely by quoteIndex)
+//   - featured: fixed curated picks (controlled solely by featuredPage)
+//   - reading: fixed horizontal-scroll shelf (controlled solely by readingScroll)
+//
+// Interacting with any block never mutates the membership or order of any other block.
+func (v *View) buildHomeShowcase() (hero []magBook, quotes []homeQuote, featured, reading []magBook) {
+	localRaw := v.sortedLocalBooks()
+	for _, b := range localRaw {
+		hero = append(hero, localToMag(b, v.Collections))
 	}
 
+	var external []magBook
+	for i, mb := range v.homeAgg.Merged {
+		external = append(external, mergedToMag(mb, i))
+	}
+	if len(external) == 0 {
+		for i, sb := range v.zlibRec {
+			external = append(external, sourceToMag(sb, i))
+		}
+	}
+
+	for _, item := range external {
+		if len(hero) >= 5 {
+			break
+		}
+		hero = append(hero, item)
+	}
 	if len(hero) == 0 {
+		hero = append(hero, external...)
+	}
+	if len(hero) > 5 {
+		hero = hero[:5]
+	}
+
+	// Independent "书摘" pool: user's saved notes first, then real excerpts from connected sources.
+	for i := range v.Notes {
+		n := v.Notes[i]
+		if strings.TrimSpace(n.SelectedText) == "" {
+			continue
+		}
+		noteCopy := n
+		quotes = append(quotes, homeQuote{
+			BookTitle:  n.BookTitle,
+			Quote:      strings.TrimSpace(n.SelectedText),
+			Note:       strings.TrimSpace(n.NoteMarkdown),
+			AmbientHex: "#31537A",
+			AccentHex:  "#58B2FF",
+			Annotation: &noteCopy,
+		})
+	}
+	for i := range external {
+		m := external[i]
+		excerpt := strings.TrimSpace(m.PullQuote)
+		if excerpt == "" {
+			excerpt = strings.TrimSpace(m.Description)
+		}
+		if excerpt == "" {
+			continue
+		}
+		bookCopy := m
+		quotes = append(quotes, homeQuote{
+			BookTitle:  m.Title,
+			Author:     m.Author,
+			Quote:      excerpt,
+			Note:       m.EditorNote,
+			AmbientHex: m.AmbientHex,
+			AccentHex:  m.AccentHex,
+			Book:       &bookCopy,
+		})
+		if len(quotes) >= 10 {
+			break
+		}
+	}
+
+	// Independent "精选推荐" fixed pool (first 12 picks from real external sources, paginated 4 per page).
+	featured = append(featured, external[:min(12, len(external))]...)
+
+	// Independent "大家在读" fixed pool (up to 12 trending picks from real external sources,
+	// preferring items disjoint from featured).
+	featuredSet := map[string]bool{}
+	for _, m := range featured {
+		featuredSet[m.Title] = true
+	}
+	seenReading := map[string]bool{}
+	appendReading := func(list []magBook, disjointOnly bool) {
+		for _, m := range list {
+			if len(reading) >= 12 {
+				return
+			}
+			if disjointOnly && featuredSet[m.Title] {
+				continue
+			}
+			if !seenReading[m.Title] {
+				seenReading[m.Title] = true
+				reading = append(reading, m)
+			}
+		}
+	}
+	var popMag []magBook
+	for i, sb := range v.zlibPop {
+		popMag = append(popMag, sourceToMag(sb, i+2))
+	}
+	appendReading(popMag, true)
+	appendReading(external, true)
+	if len(reading) == 0 {
+		if len(popMag) > 0 {
+			appendReading(popMag, false)
+		} else if len(external) > 4 {
+			appendReading(external[4:], false)
+		} else {
+			appendReading(external, false)
+		}
+	}
+	return
+}
+
+func (v *View) setHeroIndex(idx int) {
+	v.heroIndex = idx
+	if v.narrow {
+		v.changed()
+		return
+	}
+	if v.heroSig != nil {
+		v.heroSig.Set(v.heroSig.Peek() + 1)
+	}
+}
+
+func (v *View) setQuoteIndex(idx int) {
+	v.quoteIndex = idx
+	if v.quoteSig != nil {
+		v.quoteSig.Set(v.quoteSig.Peek() + 1)
+	}
+}
+
+func (v *View) setFeaturedPage(pg int) {
+	v.featuredPage = pg
+	if v.narrow {
+		v.changed()
+		return
+	}
+	if v.featuredSig != nil {
+		v.featuredSig.Set(v.featuredSig.Peek() + 1)
+	}
+}
+
+// home renders the serene, strictly one-screen macOS Home made of 4 completely
+// independent reactive blocks:
+//  1. Left Portrait Book Showcase (heroIndex / heroSig + Oklab atmospheric crossfade)
+//  2. Top-right Quote Excerpt (quoteIndex / quoteSig + soft text crossfade)
+//  3. Mid-right Paginated Featured Picks (featuredPage / featuredSig)
+//  4. Bottom-right Horizontally Scrollable Reading Shelf (readingScroll)
+func (v *View) home() {
+	p := v.pal
+	hero, quotes, featuredPool, readingPool := v.buildHomeShowcase()
+
+	if len(hero) == 0 {
+		hasSource := len(v.Plugins) > 0 || len(v.Sources) > 0
+		title := "书库为空"
+		sub := "拖入 EPUB / TXT / PDF 本地文件，或在设置中安装书源插件。"
+		secLabel := "安装书源插件"
+		if hasSource {
+			sub = "拖入本地电子书开始阅读，或在设置中登录已安装的书源插件。"
+			secLabel = "前往书源设置"
+		}
 		ui.Column().Style(
-			wide, grow, middle, s.Justify(s.Center), s.Gap(16),
-			s.Radius(16), s.Background(p.Base), s.BorderWidth(1), s.BorderColor(p.Line),
+			wide, grow, middle, s.Justify(s.Center),
+			s.Background(p.Base),
 		).Children(func() {
-			v.icon("book-open", 40, p.AccentInk)
-			txt("书库还没有书", 22, p.Ink).Style(s.Font(design.Serif), s.FontWeight(s.Semibold))
-			txt("拖入 EPUB / TXT / PDF 文件，或登录 Z-Library 插件开启书单推荐。", 13.5, p.Muted)
-			gap(6)
-			ui.Row().Style(s.Gap(10)).Children(func() {
+			v.emptyState(wireHome, 180, 118, title, sub, func() {
 				v.button("导入图书", "plus", true, v.Pick)
-				v.button("配置 Z-Library", "globe", false, func() { v.OpenSettings(0) })
+				v.button(secLabel, "", false, func() { v.OpenSettings(0) })
 			})
 		})
 		return
 	}
 
-	heroIdx := v.heroIndex % len(hero)
-	if heroIdx < 0 {
-		heroIdx = 0
+	total := len(hero)
+	clampIdx := func(i, n int) int {
+		if n <= 0 {
+			return 0
+		}
+		i %= n
+		if i < 0 {
+			i += n
+		}
+		return i
 	}
 
+	initHeroIdx := clampIdx(v.heroIndex, total)
 	if v.narrow {
-		v.homeNarrow(hero, heroIdx, spread, stream, ranked)
+		v.homeNarrow(hero, initHeroIdx, featuredPool, readingPool, nil)
 		return
 	}
 
-	railW := float32(304)
-	if v.contentW >= 1140 {
-		railW = 316
+	// Align left tower width and cover width so kicker, cover left edge, title & CTAs
+	// share one razor-straight optical left margin.
+	towerW := float32(396)
+	towerPadX := float32(44)
+	covW := float32(308)
+	covH := float32(448)
+	if v.contentW < 1140 {
+		towerW = 324
+		towerPadX = 34
+		covW = 256
+		covH = 374
 	}
 
-	ui.Row().Style(wide, grow, s.MinHeight(0), s.Gap(10)).Children(func() {
-		// Left Floating Editorial Reading Sheet
+	// Initialize Oklab atmospheric color tracks from the current showcase book (without subscribing renderMain).
+	initAmb := hero[initHeroIdx].ambientColor()
+	initAcc := hero[initHeroIdx].accentColor()
+	if v.heroAmbAnim == nil {
+		v.heroAmbAnim = ui.NewAnimatedColor(initAmb, washAnim)
+		v.heroAccAnim = ui.NewAnimatedColor(initAcc, washAnim)
+	} else {
+		v.heroAmbAnim.Set(initAmb)
+		v.heroAccAnim.Set(initAcc)
+	}
+
+	heroIdxNow := func() int {
+		if v.heroSig != nil {
+			v.heroSig.Get()
+		}
+		return clampIdx(v.heroIndex, total)
+	}
+
+	quoteTotal := len(quotes)
+	quoteIdxNow := func() int {
+		if v.quoteSig != nil {
+			v.quoteSig.Get()
+		}
+		return clampIdx(v.quoteIndex, quoteTotal)
+	}
+
+	const gridPageSize = 4
+	gridPages := max(1, (len(featuredPool)+gridPageSize-1)/gridPageSize)
+	gridPageNow := func() int {
+		if v.featuredSig != nil {
+			v.featuredSig.Get()
+		}
+		return clampIdx(v.featuredPage, gridPages)
+	}
+
+	scrollStep := float32(390)
+	scrollAnim := ui.Animation{Spring: ui.SpringOptions{Duration: 340 * time.Millisecond, Bounce: 0}}
+
+	renderOneScreen := func() {
+		ui.Row().Style(wide, grow, s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
+			// BLOCK 1: LEFT FULL-HEIGHT PORTRAIT BOOK SHOWCASE (高 >> 宽)
+			tower := ui.Column().Style(
+				s.Width(towerW), s.Height(s.Fill), s.NoShrink(true),
+				s.Padding(22, towerPadX, 24, towerPadX), s.Justify(s.SpaceBetween), s.Gap(10),
+			)
+			ui.Watch(v.heroAmbAnim.Get, func(_, _ s.Color) { tower.Repaint() })
+			ui.Watch(v.heroAccAnim.Get, func(_, _ s.Color) { tower.Repaint() })
+			tower.Draw(func(pa *ui.Painter, r ui.Rect) {
+				v.drawBookTowerWash(pa, r, v.heroAmbAnim.Peek(), v.heroAccAnim.Peek())
+			}).Children(func() {
+				// Top kicker + rolling numeric counter (flush with giant cover edges)
+				ui.Row().Style(wide, middle).Children(func() {
+					ui.Dynamic(func() {
+						featured := hero[heroIdxNow()]
+						heroBadgeBg, heroBadgeFg := v.magPillColors(featured)
+						pillBadge(featured.Category+" · "+featured.Badge, 11, 23, 10, heroBadgeBg, heroBadgeFg)
+					})
+					ui.Spacer()
+					if total > 1 {
+						ui.Text(func() string {
+							return fmt.Sprintf("%02d / %02d", heroIdxNow()+1, total)
+						}).Style(
+							s.Font(design.Roman), s.FontSize(11.5), s.TextColor(p.Subtle), s.SingleLine(true),
+						).ContentTransition(numericRoll)
+					}
+				})
+
+				// Monumental portrait hardcover + gliding dot pager
+				ui.Dynamic(func() {
+					idx := heroIdxNow()
+					featured := hero[idx]
+					_, _, ctaFn := v.magPrimaryCTA(featured)
+					v.heroAmbAnim.Set(featured.ambientColor())
+					v.heroAccAnim.Set(featured.accentColor())
+					ui.Column().Style(wide, middle, s.Gap(13)).Children(func() {
+						v.magCover(featured, covW, covH, 9, true, ctaFn)
+						if total > 1 {
+							v.heroCarouselPager(total, idx)
+						}
+					})
+				})
+
+				// Exhibition book placard (fixed synopsis height keeps CTA row rock-steady across slides)
+				ui.Dynamic(func() {
+					featured := hero[heroIdxNow()]
+					ctaLabel, ctaIcon, ctaFn := v.magPrimaryCTA(featured)
+					ui.Column().Style(wide, s.Gap(6)).Children(func() {
+						action(featured.Title, ctaFn).Style(wide, s.Justify(s.Start)).Children(func() {
+							ui.Text(featured.Title).Style(
+								wide, s.Font(design.Serif), s.FontSize(29), s.FontWeight(s.Semibold),
+								s.TextColor(p.Ink), s.LineHeight(1.16), s.MaxLines(1),
+							)
+						})
+						meta := featured.Author
+						if featured.ReadTime != "" {
+							meta += "  ·  " + featured.ReadTime
+						}
+						if featured.Score != "" {
+							meta += "  ·  " + featured.Score
+						}
+						txt(meta, 12.5, p.Muted).Style(wide)
+						ui.Box().Style(wide, s.Height(62), s.Overflow(s.Clip)).Children(func() {
+							if featured.Description != "" {
+								ui.Text(featured.Description).Style(
+									wide, s.FontSize(12.5), s.TextColor(p.Muted),
+									s.LineHeight(1.62), s.MaxLines(3),
+								)
+							}
+						})
+						gap(4)
+						ui.Row().Style(wide, middle, s.Gap(10)).Children(func() {
+							v.button(ctaLabel, ctaIcon, true, ctaFn)
+							v.button("详情", "", false, func() { v.openMagBook(featured) })
+						})
+					})
+				})
+			})
+
+			// Crisp 1px vertical hairline separating Left Showcase from Right Independent Blocks
+			ui.Box().Style(s.Width(1), s.Height(s.Fill), s.Background(p.Line), s.NoShrink(true))
+
+			// RIGHT COLUMN: 3 INDEPENDENT HORIZONTAL BLOCKS (书摘 / 精选推荐 / 大家在读)
+			ui.Column().Style(
+				grow, s.Height(s.Fill), s.MinWidth(0),
+				s.Padding(22, 34, 20, 34), s.Justify(s.SpaceBetween), s.Gap(14),
+			).Children(func() {
+				// BLOCK 2: INDEPENDENT "书摘" EXCERPT BLOCK (fixed height + soft crossfade + rolling counter)
+				if quoteTotal > 0 {
+					quoteColorFor := func(q homeQuote) s.Color {
+						barCol := p.AccentInk.Alpha(.82)
+						if col, err := s.ParseHex(q.AmbientHex); err == nil {
+							barCol = col.Alpha(.82)
+						}
+						if p.Dark {
+							if col, err := s.ParseHex(q.AccentHex); err == nil {
+								barCol = col.Alpha(.88)
+							}
+						}
+						return barCol
+					}
+					openCurrentQuote := func() {
+						q := quotes[clampIdx(v.quoteIndex, quoteTotal)]
+						if q.Annotation != nil {
+							if b, ok := v.find(q.Annotation.BookID); ok {
+								v.Open(b, &q.Annotation.Locator)
+								return
+							}
+						}
+						if q.Book != nil {
+							v.openMagBook(*q.Book)
+						}
+					}
+
+					ui.Column().Style(wide, s.Gap(8)).Children(func() {
+						ui.Row().Style(wide, middle, s.Gap(10)).Children(func() {
+							txt("书摘", 16, p.Ink).Style(s.FontWeight(s.Semibold))
+							ui.Text(func() string {
+								q := quotes[quoteIdxNow()]
+								if q.Author != "" {
+									return "·  " + q.BookTitle + " · " + q.Author
+								}
+								return "·  " + q.BookTitle
+							}).Style(grow, s.FontSize(12), s.TextColor(p.Muted), s.SingleLine(true)).ContentTransition(softCrossfade)
+							if quoteTotal > 1 {
+								ui.Row().Style(middle, s.Gap(4)).Children(func() {
+									v.iconButton("上一条书摘", "chevron-left", func() {
+										cur := clampIdx(v.quoteIndex, quoteTotal)
+										v.setQuoteIndex((cur - 1 + quoteTotal) % quoteTotal)
+									})
+									ui.Text(func() string {
+										return fmt.Sprintf("%d / %d", quoteIdxNow()+1, quoteTotal)
+									}).Style(
+										s.Font(design.Roman), s.FontSize(11.5), s.TextColor(p.Subtle), s.SingleLine(true),
+									).ContentTransition(numericRoll)
+									v.iconButton("下一条书摘", "chevron-right", func() {
+										cur := clampIdx(v.quoteIndex, quoteTotal)
+										v.setQuoteIndex((cur + 1) % quoteTotal)
+									})
+								})
+							}
+						})
+						ui.Row().Style(
+							wide, s.Height(68), s.Gap(14), s.Padding(6, 8, 6, 0), s.Radius(8), middle,
+							s.Cursor(s.CursorPointer), s.Hover(s.Background(p.Layer.Alpha(.55))), microTr,
+						).OnClick(openCurrentQuote).Children(func() {
+							ui.Box().Style(
+								s.Width(3), s.Height(52), s.Radius(2), s.NoShrink(true),
+								s.Dynamic(func() s.Attr {
+									return s.Background(quoteColorFor(quotes[quoteIdxNow()]))
+								}),
+								ui.Animate(&ui.Transition{Animation: washAnim, Colors: true}),
+							)
+							ui.Column().Style(grow, s.MinWidth(0), s.Justify(s.Center), s.Gap(4)).Children(func() {
+								ui.Text(func() string {
+									return "“" + quotes[quoteIdxNow()].Quote + "”"
+								}).Style(
+									wide, s.Font(design.Serif), s.FontSize(17),
+									s.TextColor(p.Ink), s.LineHeight(1.48), s.MaxLines(2),
+								).ContentTransition(softCrossfade)
+								ui.Text(func() string {
+									q := quotes[quoteIdxNow()]
+									if q.Note != "" && q.Note != q.Quote {
+										return q.Note
+									}
+									return ""
+								}).Style(
+									wide, s.FontSize(12), s.TextColor(p.Muted), s.LineHeight(1.42), s.MaxLines(1),
+								).ContentTransition(softCrossfade)
+							})
+						})
+					})
+					line(p)
+				} else {
+					ui.Column().Style(wide, s.Gap(8)).Children(func() {
+						txt("书摘", 16, p.Ink).Style(s.FontWeight(s.Semibold))
+						ui.Row().Style(wide, s.Height(68), s.Gap(14), middle).Children(func() {
+							ui.Box().Style(s.Width(3), s.Height(40), s.Radius(2), s.Background(p.LineStrong), s.NoShrink(true))
+							txt("暂无书摘 · 在阅读中划线或写下想法后会自动呈现于此。", 13, p.Subtle)
+						})
+					})
+					line(p)
+				}
+
+				// BLOCK 3: INDEPENDENT PAGINATED "精选推荐" (2×2 + rolling counter)
+				if len(featuredPool) > 0 {
+					ui.Column().Style(wide, s.Gap(12)).Children(func() {
+						ui.Row().Style(wide, middle).Children(func() {
+							txt("精选推荐", 16, p.Ink).Style(s.FontWeight(s.Semibold))
+							ui.Spacer()
+							if gridPages > 1 {
+								ui.Row().Style(middle, s.Gap(4)).Children(func() {
+									v.iconButton("上一组推荐", "chevron-left", func() {
+										cur := clampIdx(v.featuredPage, gridPages)
+										v.setFeaturedPage((cur - 1 + gridPages) % gridPages)
+									})
+									ui.Text(func() string {
+										return fmt.Sprintf("%d / %d", gridPageNow()+1, gridPages)
+									}).Style(
+										s.Font(design.Roman), s.FontSize(11.5), s.TextColor(p.Subtle), s.SingleLine(true),
+									).ContentTransition(numericRoll)
+									v.iconButton("下一组推荐", "chevron-right", func() {
+										cur := clampIdx(v.featuredPage, gridPages)
+										v.setFeaturedPage((cur + 1) % gridPages)
+									})
+								})
+							}
+						})
+
+						ui.Dynamic(func() {
+							page := gridPageNow()
+							gridStart := page * gridPageSize
+							visibleGrid := featuredPool[gridStart:min(len(featuredPool), gridStart+gridPageSize)]
+							ui.Column().Style(wide, s.Gap(12)).Children(func() {
+								for row := 0; row < len(visibleGrid); row += 2 {
+									if row > 0 {
+										line(p)
+									}
+									left := visibleGrid[row]
+									hasRight := row+1 < len(visibleGrid)
+									var right magBook
+									if hasRight {
+										right = visibleGrid[row+1]
+									}
+									ui.Row().Style(wide, s.Gap(26), s.Align(s.Start)).Children(func() {
+										cell := func(m magBook) {
+											tagBg, tagFg := v.magPillColors(m)
+											ui.Row().Style(
+												grow, s.Padding(6, 6, 6, 0), s.Radius(10), s.Gap(15), s.Align(s.Start),
+												s.Cursor(s.CursorPointer),
+												s.Hover(s.Background(p.Layer.Alpha(.72))), microTr,
+											).OnClick(func() { v.openMagBook(m) }).Children(func() {
+												v.magCover(m, 78, 114, 5, true, nil)
+												ui.Column().Style(grow, s.MinWidth(0), s.Gap(5)).Children(func() {
+													ui.Row().Style(middle, s.Gap(8)).Children(func() {
+														pillBadge(m.Category, 10.5, 20, 8, tagBg, tagFg)
+														txt(m.Score, 11, p.Subtle).Style(s.Font(design.Roman), s.FontWeight(s.Medium))
+													})
+													ui.Text(m.Title).Style(
+														wide, s.Font(design.Serif), s.FontSize(16.5), s.FontWeight(s.Semibold),
+														s.TextColor(p.Ink), s.LineHeight(1.26), s.MaxLines(1),
+													)
+													txt(m.Author+" · "+m.ReadTime, 11.5, p.Muted).Style(wide)
+													if m.Description != "" {
+														ui.Text(m.Description).Style(
+															wide, s.FontSize(12.5), s.TextColor(p.Subtle),
+															s.LineHeight(1.56), s.MaxLines(2),
+														)
+													}
+												})
+											})
+										}
+										cell(left)
+										if hasRight {
+											cell(right)
+										} else {
+											ui.Box().Style(grow)
+										}
+									})
+								}
+							})
+						})
+					})
+				}
+
+				// BLOCK 4: INDEPENDENT HORIZONTALLY SCROLLABLE "大家在读" SHELF
+				if len(readingPool) > 0 {
+					line(p)
+					ui.Column().Style(wide, s.Gap(12)).Children(func() {
+						ui.Row().Style(wide, middle, s.Gap(6)).Children(func() {
+							txt("大家在读", 16, p.Ink).Style(s.FontWeight(s.Semibold))
+							ui.Spacer()
+							v.iconButton("向左滑动大家在读", "chevron-left", func() {
+								if v.readingScroll != nil {
+									target := max(float32(0), v.readingScroll.X()-scrollStep)
+									v.readingScroll.ScrollTo(target, 0, scrollAnim)
+								}
+							})
+							v.iconButton("向右滑动大家在读", "chevron-right", func() {
+								if v.readingScroll != nil {
+									target := min(v.readingScroll.MaxX(), v.readingScroll.X()+scrollStep)
+									v.readingScroll.ScrollTo(target, 0, scrollAnim)
+								}
+							})
+							action("前往书库", func() { v.Navigate(Store) }).Style(
+								s.Height(26), s.PaddingX(10), s.Radius(13), middle, s.Gap(4),
+								s.Background(p.Layer), s.Hover(s.Background(p.Elevated)),
+							).Children(func() {
+								txt("逛书库", 11.5, p.Muted).Style(s.FontWeight(s.Medium))
+								v.icon("arrow-right", 12, p.Muted)
+							})
+						})
+
+						shelfCovW := float32(114)
+						shelfCovH := float32(166)
+						if v.contentW < 1140 {
+							shelfCovW = 100
+							shelfCovH = 146
+						}
+						// Stack horizontal scroll track with a whisper-soft right-edge fade mask
+						ui.Box().Style(wide).Children(func() {
+							ui.Row().Style(
+								wide, s.Overflow(s.ScrollX), s.Gap(22), s.Padding(4, 36, 4, 0), s.Align(s.Start),
+							).ScrollbarAxes(false, false).TrackScroll(v.readingScroll).Children(func() {
+								for _, item := range readingPool {
+									m := item
+									ui.Column().Style(
+										s.Width(shelfCovW), s.NoShrink(true), s.Gap(8), s.Cursor(s.CursorPointer),
+									).OnClick(func() { v.openMagBook(m) }).Children(func() {
+										v.magCover(m, shelfCovW, shelfCovH, 6, true, func() { v.openMagBook(m) })
+										ui.Column().Style(wide, s.Gap(2)).Children(func() {
+											txt(m.Title, 13.5, p.Ink).Style(wide, s.Font(design.Serif), s.FontWeight(s.Semibold))
+											txt(m.Author, 11.5, p.Muted).Style(wide)
+										})
+									})
+								}
+							})
+							// Subtle non-interactive right-edge fade signaling horizontal scrollability
+							ui.Box().IgnoreInput(true).Style(
+								s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Right(0), s.Width(42),
+							).Draw(func(pa *ui.Painter, r ui.Rect) {
+								pa.FillGradient(r, ui.LinearGradient{
+									From:  p.Base.Alpha(0),
+									To:    p.Base.Alpha(.92),
+									Angle: 90,
+								}, 0)
+							})
+						})
+					})
+				}
+				// When user has local books but no connected external catalog yet, show a minimalist schematic prompt.
+				if len(featuredPool) == 0 && len(readingPool) == 0 {
+					hasSource := len(v.Plugins) > 0 || len(v.Sources) > 0
+					title := "未连接外部书源"
+					caption := "安装书源插件或添加 OPDS / RSS 源，同步推荐与在读书单。"
+					btnText := "安装书源插件"
+					if hasSource {
+						title = "书源尚未同步"
+						caption = "在设置中登录已安装的书源插件或刷新同步后自动展示。"
+						btnText = "前往书源设置"
+					}
+					ui.Column().Style(wide, grow, middle, s.Justify(s.Center)).Children(func() {
+						v.emptyState(wireSource, 184, 112, title, caption, func() {
+							v.compactButton(btnText, "plus", true, func() { v.OpenSettings(0) })
+						})
+					})
+				}
+			})
+		})
+	}
+
+	// On standard desktop heights (>= 740px), Home locks cleanly into a single zero-scroll screen.
+	if v.h >= 740 {
+		ui.Box().Style(wide, grow, s.MinHeight(0), s.Background(p.Base), s.Overflow(s.Clip)).Children(renderOneScreen)
+		return
+	}
+	ui.ScrollView().Style(wide, grow, s.MinHeight(0), s.Background(p.Base)).Children(renderOneScreen)
+}
+
+// store renders the dedicated "书库" (Bookstore / Catalog) space:
+//   - Left: Channel & grouped category browsing, bare-cover book wall, multi-source swimlanes,
+//     and hairline book directory.
+//   - Right: Flush companion Ranking rail synced live with the active channel/category/source.
+func (v *View) store() {
+	p := v.pal
+	_, spread, table, stream, ranked := v.buildHomeLists()
+
+	if v.narrow {
+		ui.ScrollView().Style(wide, grow, s.MinHeight(0), s.Background(p.Base)).Children(func() {
+			ui.Column().Style(wide, s.Padding(12, 18, 36, 18), s.Gap(20)).Children(func() {
+				v.homeFilterStrip()
+				line(p)
+				v.storeCoverGrid(spread, 3)
+				v.homeSourceSwimlanes()
+				line(p)
+				v.homeReadingStream(stream)
+				line(p)
+				v.homeRankingRail(ranked, p.Base, false)
+			})
+		})
+		return
+	}
+
+	showRank := !v.sidebarCollapsed
+	railW := float32(314)
+	if v.contentW < 1160 {
+		railW = 296
+	}
+	railBg := s.Hex("#FAF9F6")
+	if p.Dark {
+		railBg = s.Hex("#131317")
+	}
+
+	// Combine spread + table cleanly for a rich 10-book cover showcase grid
+	var wall []magBook
+	seen := map[string]bool{}
+	for _, list := range [][]magBook{spread, table, stream} {
+		for _, m := range list {
+			if len(wall) >= 10 {
+				break
+			}
+			if !seen[m.Title] {
+				seen[m.Title] = true
+				wall = append(wall, m)
+			}
+		}
+	}
+
+	ui.Row().Style(wide, grow, s.MinHeight(0)).Children(func() {
+		// Left discovery, category browsing, and multi-source book catalog
 		ui.Column().Style(
 			grow, s.Height(s.Fill), s.MinHeight(0),
-			s.Radius(16), s.Overflow(s.Clip),
-			s.Background(p.Base), s.BorderWidth(1), s.BorderColor(p.Line),
-			s.Shadow(sheetShadow),
+			s.Background(p.Base), s.Overflow(s.Clip),
 		).Children(func() {
-			ui.ScrollView().Style(wide, grow, s.MinHeight(0)).Children(func() {
-				ui.Column().Style(wide, s.Padding(18, 24, 52, 24), s.Gap(24)).Children(func() {
+			if len(wall) == 0 && len(stream) == 0 && len(v.homeAgg.Swimlanes) == 0 {
+				ui.Column().Style(wide, s.Padding(12, 28, 12, 28), s.NoShrink(true)).Children(func() {
 					v.homeFilterStrip()
-					v.homePortraitHero(hero, heroIdx)
-					v.homeReviewColumns(spread, 3)
-					v.homeBookTable(table, 5)
-					v.homeSourceSwimlanes()
-					v.homeReadingStream(stream)
-					v.homeFeedFooter()
+				})
+				line(p)
+				hasSource := len(v.Plugins) > 0 || len(v.Sources) > 0
+				title := "书库暂无内容"
+				desc := "安装书源插件或添加 OPDS / RSS / Legado 源以接入分类书库。"
+				btnText := "安装书源插件"
+				if hasSource {
+					title = "书源尚未登录"
+					desc = "在设置中登录已安装的书源插件或检查配置后自动同步。"
+					btnText = "前往书源设置"
+				}
+				ui.Column().Style(wide, grow, middle, s.Justify(s.Center), s.Padding(0, 24, 36, 24)).Children(func() {
+					v.emptyState(wireSource, 184, 112, title, desc, func() {
+						v.button(btnText, "plus", true, func() { v.OpenSettings(0) })
+					})
+				})
+				return
+			}
+			ui.ScrollView().Style(wide, grow, s.MinHeight(0)).Children(func() {
+				ui.Column().Style(wide, s.Padding(0, 0, 56, 0), s.Gap(0)).Children(func() {
+					ui.Column().Style(wide, s.Padding(12, 28, 12, 28)).Children(func() {
+						v.homeFilterStrip()
+					})
+					line(p)
+
+					ui.Column().Style(wide, s.Padding(22, 28, 0, 28), s.Gap(28)).Children(func() {
+						v.storeCoverGrid(wall, 5)
+						v.homeSourceSwimlanes()
+						if len(stream) > 0 {
+							line(p)
+							v.homeReadingStream(stream)
+						}
+						v.homeFeedFooter()
+					})
 				})
 			})
 		})
 
-		// Right Floating Companion Ranking Panel
-		ui.Column().Style(
-			s.Width(railW), s.Height(s.Fill), s.NoShrink(true), s.MinHeight(0),
-			s.Radius(16), s.Overflow(s.Clip),
-			s.Background(p.Base), s.BorderWidth(1), s.BorderColor(p.Line),
-			s.Shadow(sheetShadow),
-		).Children(func() {
-			v.homeRankingRail(ranked, true)
-		})
+		if showRank {
+			ui.Box().Style(s.Width(1), s.Height(s.Fill), s.Background(p.Line), s.NoShrink(true))
+			ui.Column().Style(
+				s.Width(railW), s.Height(s.Fill), s.NoShrink(true), s.MinHeight(0),
+				s.Background(railBg), s.Overflow(s.Clip),
+			).Children(func() {
+				v.homeRankingRail(ranked, railBg, true)
+			})
+		}
 	})
+}
+
+// storeCoverGrid renders a clean borderless multi-row bare-cover gallery in 书库
+// that updates live when the user switches channels, categories, or book sources.
+func (v *View) storeCoverGrid(items []magBook, cols int) {
+	p := v.pal
+	if len(items) == 0 {
+		return
+	}
+	heading := "精选书单"
+	if v.activeSourceID != "" {
+		if src, ok := v.findVisibleHomeSource(v.activeSourceID); ok {
+			heading = src.Name
+		}
+	} else if v.homeCategory != "" {
+		heading = v.homeCategory + " · 精选书目"
+	} else if v.homeChannel == "publish" {
+		heading = "出版图书"
+	} else if v.homeChannel == "webnovel" {
+		heading = "网络小说"
+	}
+
+	covW := float32(130)
+	covH := float32(190)
+	if v.contentW < 1160 {
+		covW = 110
+		covH = 160
+	}
+
+	ui.Column().Style(wide, s.Gap(16)).Children(func() {
+		ui.Row().Style(wide, middle, s.Gap(8)).Children(func() {
+			txt(heading, 17, p.Ink).Style(s.FontWeight(s.Semibold))
+			txt(fmt.Sprintf("%d 本", len(items)), 12, p.Subtle)
+			ui.Spacer()
+			if v.homeCategory != "" || v.homeChannel != "" || v.activeSourceID != "" {
+				action("重置筛选", func() { v.selectHomeChannel("") }).Style(
+					s.Height(26), s.PaddingX(10), s.Radius(13), middle,
+					s.Background(p.Layer), s.Hover(s.Background(p.Elevated)),
+				).Children(func() {
+					txt("查看全部", 11.5, p.AccentInk).Style(s.FontWeight(s.Medium))
+				})
+			}
+		})
+
+		for rowStart := 0; rowStart < len(items); rowStart += cols {
+			rowItems := items[rowStart:min(len(items), rowStart+cols)]
+			ui.Row().Style(wide, s.Gap(22), s.Align(s.Start)).Children(func() {
+				for _, item := range rowItems {
+					m := item
+					tagBg, tagFg := v.magPillColors(m)
+					ui.Column().Style(grow, s.MinWidth(0), s.Gap(8), s.Cursor(s.CursorPointer)).OnClick(func() { v.openMagBook(m) }).Children(func() {
+						v.magCover(m, covW, covH, 6.5, true, func() { v.openMagBook(m) })
+						ui.Column().Style(wide, s.Gap(3)).Children(func() {
+							ui.Row().Style(middle, s.Gap(6)).Children(func() {
+								pillBadge(m.Category, 10, 19, 7, tagBg, tagFg)
+								txt(m.Score, 10.5, p.Subtle).Style(s.Font(design.Roman))
+							})
+							txt(m.Title, 13.5, p.Ink).Style(wide, s.Font(design.Serif), s.FontWeight(s.Semibold))
+							txt(m.Author, 11.5, p.Muted).Style(wide)
+						})
+					})
+				}
+				for pad := len(rowItems); pad < cols; pad++ {
+					ui.Box().Style(grow)
+				}
+			})
+		}
+	})
+}
+
+// drawBookTowerWash paints a soft vertical book-color atmospheric wash behind
+// the full-height left Book Tower, dissolving cleanly into p.Base without any hard box edge.
+func (v *View) drawBookTowerWash(pa *ui.Painter, r ui.Rect, amb, acc s.Color) {
+	p := v.pal
+	topTint := amb.Alpha(.08)
+	glowA := float32(.20)
+	midA := float32(.08)
+	if p.Dark {
+		topTint = amb.Alpha(.15)
+		glowA = .30
+		midA = .12
+	}
+	pa.FillGradient(r, ui.LinearGradient{
+		From:  topTint,
+		To:    s.Transparent,
+		Angle: 180,
+	}, 0)
+	pa.FillRadialGradient(r, ui.RadialGradient{
+		Center: ui.Point{X: .50, Y: .34},
+		Radius: min(r.W*.90, r.H*.58),
+		Stops: []ui.GradientStop{
+			{Color: amb.Alpha(glowA), At: 0},
+			{Color: acc.Alpha(midA), At: .48},
+			{Color: s.Transparent, At: 1},
+		},
+	}, 0)
 }
 
 func (v *View) homeNarrow(hero []magBook, heroIdx int, spread, stream, ranked []magBook) {
@@ -620,19 +1355,14 @@ func (v *View) homeNarrow(hero []magBook, heroIdx int, spread, stream, ranked []
 	ctaLabel, ctaIcon, ctaFn := v.magPrimaryCTA(featured)
 
 	ui.Column().Style(
-		wide, grow, s.MinHeight(0), s.Radius(16), s.Overflow(s.Clip),
-		s.Background(p.Base), s.BorderWidth(1), s.BorderColor(p.Line),
+		wide, grow, s.MinHeight(0), s.Background(p.Base), s.Overflow(s.Clip),
 	).Children(func() {
 		ui.ScrollView().Style(wide, grow, s.MinHeight(0)).Children(func() {
-			ui.Column().Style(wide, s.Padding(16, 18, 36, 18), s.Gap(20)).Children(func() {
-				v.homeFilterStrip()
-
-				ui.Column().Style(
-					wide, middle, s.Gap(14), s.Padding(18), s.Radius(18),
-					s.BorderWidth(1), s.BorderColor(p.Line),
-				).Draw(func(pa *ui.Painter, r ui.Rect) {
-					v.drawHeroAura(pa, r, featured, 18)
+			ui.Column().Style(wide, s.Padding(0, 0, 36, 0), s.Gap(0)).Children(func() {
+				ui.Column().Style(wide, middle, s.Gap(14), s.Padding(16, 18, 22, 18)).Draw(func(pa *ui.Painter, r ui.Rect) {
+					v.drawHeroTopWash(pa, r, featured)
 				}).Children(func() {
+					v.homeFilterStrip()
 					v.magCover(featured, 168, 246, 7, true, ctaFn)
 					ui.Column().Style(wide, middle, s.Gap(6)).Children(func() {
 						txt(featured.Category+" · "+featured.Badge, 11.5, p.AccentInk).Style(s.FontWeight(s.Semibold))
@@ -649,65 +1379,55 @@ func (v *View) homeNarrow(hero []magBook, heroIdx int, spread, stream, ranked []
 					v.heroCarouselPager(len(hero), heroIdx)
 				})
 
-				v.homeReviewColumns(spread, 1)
-				v.homeSourceSwimlanes()
-				v.homeReadingStream(stream)
-				v.homeRankingRail(ranked, false)
+				ui.Column().Style(wide, s.Padding(0, 18, 0, 18), s.Gap(20)).Children(func() {
+					line(p)
+					v.homeReviewColumns(spread, 1)
+					v.homeSourceSwimlanes()
+					line(p)
+					v.homeReadingStream(stream)
+					line(p)
+					v.homeRankingRail(ranked, p.Base, false)
+				})
 			})
 		})
 	})
 }
 
-// drawHeroAura paints a whisper-soft dynamic ambient atmosphere derived from
-// the active book's own cover color so switching books softly shifts the mood.
-func (v *View) drawHeroAura(pa *ui.Painter, r ui.Rect, m magBook, radius float32) {
+// drawHeroTopWash paints a whisper-soft full-bleed atmospheric gradient derived from
+// the active book's cover color, smoothly dissolving to transparent before the content below.
+func (v *View) drawHeroTopWash(pa *ui.Painter, r ui.Rect, m magBook) {
 	p := v.pal
 	amb := m.ambientColor()
 	acc := m.accentColor()
-	pa.Clip(r, radius, func() {
-		baseWash := p.Layer
-		if p.Dark {
-			baseWash = s.Hex("#1A1A20")
-		}
-		pa.Fill(r, baseWash, radius)
-
-		// Soft primary aura centered directly behind the tall portrait book cover
-		topAlpha := float32(.16)
-		midAlpha := float32(.07)
-		if p.Dark {
-			topAlpha = .26
-			midAlpha = .11
-		}
-		pa.FillRadialGradient(r, ui.RadialGradient{
-			Center: ui.Point{X: .50, Y: .48},
-			Radius: max(r.W, r.H) * .56,
-			Stops: []ui.GradientStop{
-				{Color: amb.Alpha(topAlpha), At: 0},
-				{Color: acc.Alpha(midAlpha), At: .48},
-				{Color: s.Transparent, At: 1},
-			},
-		}, 0)
-
-		// Subtle corner glow for organic depth
-		cornerAlpha := float32(.09)
-		if p.Dark {
-			cornerAlpha = .14
-		}
-		pa.FillRadialGradient(r, ui.RadialGradient{
-			Center: ui.Point{X: .16, Y: .18},
-			Radius: max(r.W, r.H) * .42,
-			Stops: []ui.GradientStop{
-				{Color: acc.Alpha(cornerAlpha), At: 0},
-				{Color: s.Transparent, At: 1},
-			},
-		}, 0)
-	})
+	topTint := amb.Alpha(.095)
+	glowA := float32(.16)
+	accentA := float32(.07)
+	if p.Dark {
+		topTint = amb.Alpha(.16)
+		glowA = .24
+		accentA = .10
+	}
+	pa.FillGradient(r, ui.LinearGradient{
+		From:  topTint,
+		To:    s.Transparent,
+		Angle: 180,
+	}, 0)
+	// Soft radial book-color halo blooming right behind the portrait cover
+	pa.FillRadialGradient(r, ui.RadialGradient{
+		Center: ui.Point{X: .50, Y: .56},
+		Radius: min(r.W*.40, r.H*.70),
+		Stops: []ui.GradientStop{
+			{Color: amb.Alpha(glowA), At: 0},
+			{Color: acc.Alpha(accentA), At: .48},
+			{Color: s.Transparent, At: 1},
+		},
+	}, 0)
 }
 
-// homeFilterStrip renders the unified in-sheet navigation bar:
-//   - Left: Channel segmented pill (全部 | 出版 | 网文) + Grouped Category Popover
-//     trigger (分类 ▾) + 4 contextual quick-pick pills for instant 1-click access.
-//   - Right: Inline command search capsule (⌘K).
+// homeFilterStrip renders the airy unboxed navigation bar:
+//   - Left: Channel underline tabs (全部 | 出版 | 网文) + Grouped Category Popover
+//     trigger (全部分类 ▾) + active source chip (multi-source) + 4 quick-pick tags.
+//   - Right: Whisper-light hairline command search (⌘K).
 func (v *View) homeFilterStrip() {
 	p := v.pal
 
@@ -726,59 +1446,58 @@ func (v *View) homeFilterStrip() {
 		}
 	}
 
-	ui.Row().DragWindow().Style(wide, middle, s.Gap(8), s.Wrap(true)).Children(func() {
-		// Channel segmented capsule: 全部 | 出版 | 网文
-		ui.Row().Style(
-			s.Height(30), s.Padding(3), s.Radius(15), middle, s.Gap(2),
-			s.Background(p.Layer),
-		).Children(func() {
+	ui.Row().DragWindow().Style(wide, middle, s.Gap(12), s.Wrap(true)).Children(func() {
+		// Channel underline tabs with gliding accent-blue indicator
+		ui.Row().Style(middle, s.Gap(14)).Children(func() {
 			for _, ch := range []struct{ id, label string }{{"", "全部"}, {"publish", "出版"}, {"webnovel", "网文"}} {
 				c := ch
 				active := v.homeChannel == c.id
-				bg := s.Transparent
 				fg := p.Muted
 				w := s.Regular
 				if active {
-					bg = p.Base
-					if p.Dark {
-						bg = p.Elevated
-					}
 					fg = p.Ink
 					w = s.Semibold
 				}
 				action(c.label, func() { v.selectHomeChannel(c.id) }).Style(
-					s.Height(24), s.PaddingX(11), s.Radius(12), middle,
-					s.Background(bg),
+					s.Direction(s.Vertical), s.Align(s.Center), s.Padding(4, 2, 0, 2), s.Gap(5),
 				).Children(func() {
-					txt(c.label, 12, fg).Style(s.FontWeight(w))
+					txt(c.label, 13.5, fg).Style(s.FontWeight(w))
+					ui.Box().Style(s.Width(18), s.Height(2)).Children(func() {
+						if active {
+							ui.Box().Style(
+								s.Width(18), s.Height(2), s.Radius(1), s.Background(p.AccentInk),
+								ui.Animate(&ui.Transition{Animation: glideSpring, Match: storeChannelBarMatch{}}),
+							)
+						}
+					})
 				})
 			}
 		})
 
-		// Grouped Category Popover trigger (分类 ▾ or active category badge)
-		catLabel := "分类"
-		catBg := p.Layer
-		catFg := p.Ink
-		catBorder := p.Line
+		ui.Box().Style(s.Width(1), s.Height(14), s.Background(p.Line))
+
+		// Grouped Category Popover trigger (全部分类 ▾ or active tinted category badge)
+		catLabel := "全部分类"
+		catBg := s.Transparent
+		catFg := p.Muted
 		if v.homeCategory != "" {
 			catLabel = v.homeCategory
-			catBg = p.Accent.Alpha(.13)
+			catBg = p.Accent.Alpha(.12)
 			catFg = p.AccentInk
-			catBorder = p.Accent.Alpha(.28)
 		} else if v.categoryPickerOpen {
-			catBg = p.Elevated
-			catBorder = p.LineStrong
+			catBg = p.Layer
+			catFg = p.Ink
 		}
 		action("打开分类", func() {
 			v.categoryPickerOpen = !v.categoryPickerOpen
 			v.changed()
 		}).Style(
-			s.Height(30), s.PaddingX(11), s.Radius(15), middle, s.Gap(5),
-			s.Background(catBg), s.BorderWidth(1), s.BorderColor(catBorder),
-			s.Hover(s.BorderColor(p.LineStrong)),
+			s.Height(28), s.PaddingX(9), s.Radius(7), middle, s.Gap(5),
+			s.Background(catBg),
+			s.Hover(s.Background(p.Layer)),
 		).Children(func() {
 			v.icon("layout-grid", 13, catFg)
-			txt(catLabel, 12, catFg).Style(s.FontWeight(s.Semibold))
+			txt(catLabel, 12.5, catFg).Style(s.FontWeight(s.Medium))
 			v.icon("chevron-down", 12, catFg)
 		})
 
@@ -795,8 +1514,8 @@ func (v *View) homeFilterStrip() {
 					}
 				}
 				action("清除书源筛选 "+chipLabel, func() { v.selectHomeSource("") }).Style(
-					s.Height(30), s.PaddingX(10), s.Radius(15), middle, s.Gap(5),
-					s.Background(p.Accent.Alpha(.13)), s.BorderWidth(1), s.BorderColor(p.Accent.Alpha(.28)),
+					s.Height(28), s.PaddingX(10), s.Radius(14), middle, s.Gap(5),
+					s.Background(p.Accent.Alpha(.12)),
 					s.Hover(s.Background(p.Accent.Alpha(.20))),
 				).Children(func() {
 					txt(chipLabel, 12, p.AccentInk).Style(s.FontWeight(s.Semibold))
@@ -805,18 +1524,18 @@ func (v *View) homeFilterStrip() {
 			}
 		}
 
-		// 4 contextual quick-pick chips for zero-friction browsing
+		// 4 contextual quick-pick text chips
 		if !v.narrow {
 			ui.Row().Style(middle, s.Gap(4)).Children(func() {
 				for _, cat := range quickCats {
 					c := cat
 					active := v.homeCategory == c.id
-					fg := p.Muted
+					fg := p.Subtle
 					bg := s.Transparent
 					w := s.Regular
 					if active {
-						fg = p.Base
-						bg = p.Ink
+						fg = p.AccentInk
+						bg = p.Accent.Alpha(.11)
 						w = s.Semibold
 					}
 					action(c.label, func() {
@@ -826,7 +1545,7 @@ func (v *View) homeFilterStrip() {
 							v.selectHomeCategory(c.id, c.channel)
 						}
 					}).Style(
-						s.Height(28), s.PaddingX(10), s.Radius(14), middle,
+						s.Height(26), s.PaddingX(9), s.Radius(7), middle,
 						s.Background(bg), s.Hover(s.Background(p.Layer)),
 					).Children(func() {
 						txt(c.label, 12, fg).Style(s.FontWeight(w))
@@ -836,39 +1555,14 @@ func (v *View) homeFilterStrip() {
 		}
 
 		ui.Spacer()
-
-		// Inline capsule command search living directly inside the main sheet
-		searchW := min(float32(256), max(float32(170), v.contentW*.22))
-		searchBg := p.Layer
-		if p.Dark {
-			searchBg = p.Elevated
-		}
-		searchHint := "搜索书名、正文、Z-Library"
-		if v.multiSourceActive() {
-			searchHint = "搜索书名、正文、全部书源"
-		}
-		action("全局搜索", v.Commands).Style(
-			s.Width(searchW), s.Height(30), s.Radius(15), s.PaddingX(12), s.Gap(7), middle,
-			s.Background(searchBg), s.BorderWidth(1), s.BorderColor(p.Line),
-			s.Hover(s.BorderColor(p.LineStrong)),
-		).Children(func() {
-			v.icon("search", 13.5, p.Muted)
-			txt(searchHint, 11.5, p.Subtle).Style(grow)
-			ui.Box().Style(s.Padding(1, 5), s.Radius(5), s.Background(p.Base)).Children(func() {
-				txt("⌘K", 10, p.Subtle).Style(s.Font(design.Roman), s.FontWeight(s.Medium))
-			})
-		})
 	})
 }
 
 // homeCategoryPopover displays a crisp grouped category chooser (出版图书 + 网络小说)
-// floating cleanly below the header so 13+ genres never clutter the main bar.
+// floating cleanly below the filter strip so 13+ genres never clutter the main bar.
 func (v *View) homeCategoryPopover() {
 	p := v.pal
-	leftOff := v.sidebarWidth() + 26
-	if v.sidebarWidth() == 0 {
-		leftOff = 24
-	}
+	leftOff := float32(28)
 	popW := min(float32(436), v.w-leftOff-20)
 	popShadow := s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, .14)}
 	if p.Dark {
@@ -876,210 +1570,199 @@ func (v *View) homeCategoryPopover() {
 	}
 
 	// Transparent click-outside catcher
-	ui.Box().Style(s.Position(s.Absolute), s.Insets(0), s.Background(s.RGBA(0, 0, 0, .06))).OnClick(func() {
+	ui.Box().Style(
+		s.Position(s.Absolute), s.Insets(0), s.Background(s.RGBA(0, 0, 0, .06)),
+		s.Enter(s.Opacity(0)), modalBackdropTr,
+	).OnClick(func() {
 		v.categoryPickerOpen = false
 		v.changed()
 	})
 
 	ui.Column().Style(
-		s.Position(s.Absolute), s.Top(60), s.Left(leftOff), s.Width(popW),
+		s.Position(s.Absolute), s.Top(96), s.Left(leftOff), s.Width(popW),
 		s.Padding(16, 18), s.Radius(16), s.Gap(14),
 		s.Background(p.Base), s.BorderWidth(1), s.BorderColor(p.LineStrong),
 		s.Shadow(popShadow),
+		s.Enter(s.Y(-6), s.Scale(0.985), s.Opacity(0)),
+		s.Exit(s.Y(-4), s.Opacity(0)),
+		modalTr,
 	).Children(func() {
-		ui.Row().Style(wide, middle).Children(func() {
-			txt("全部分类", 14, p.Ink).Style(s.FontWeight(s.Semibold))
-			ui.Spacer()
-			v.chip("全部", v.homeCategory == "" && v.homeChannel == "", func() {
-				v.selectHomeChannel("")
-			})
-			v.iconButton("关闭分类", "x", func() {
-				v.categoryPickerOpen = false
-				v.changed()
-			})
-		})
-
-		renderGroup := func(title, channel string, cats []homeCategoryDef) {
-			ui.Column().Style(wide, s.Gap(8)).Children(func() {
+		ui.Dynamic(func() {
+			v.dirty.Get()
+			p := v.pal
+			ui.Column().Style(wide, s.Gap(14)).Children(func() {
 				ui.Row().Style(wide, middle).Children(func() {
-					txt(title, 11.5, p.Subtle).Style(s.FontWeight(s.Semibold))
+					txt("全部分类", 14, p.Ink).Style(s.FontWeight(s.Semibold))
 					ui.Spacer()
-					action("全部"+title, func() { v.selectHomeChannel(channel) }).Children(func() {
-						txt("看全部 →", 11, p.AccentInk).Style(s.FontWeight(s.Medium))
+					v.chip("全部", v.homeCategory == "" && v.homeChannel == "", func() {
+						v.selectHomeChannel("")
+					})
+					v.iconButton("关闭分类", "x", func() {
+						v.categoryPickerOpen = false
+						v.changed()
 					})
 				})
-				ui.Row().Style(wide, s.Gap(7), s.Wrap(true)).Children(func() {
-					for _, cat := range cats {
-						c := cat
-						active := v.homeCategory == c.id
-						fg := p.Ink
-						bg := p.Layer
-						border := p.Line
-						w := s.Medium
-						if active {
-							fg = p.Base
-							bg = p.Ink
-							border = s.Transparent
-							w = s.Semibold
-						}
-						action(c.label, func() { v.selectHomeCategory(c.id, c.channel) }).Style(
-							s.Height(30), s.PaddingX(13), s.Radius(10), middle,
-							s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
-							s.Hover(s.BorderColor(p.LineStrong)),
-						).Children(func() {
-							txt(c.label, 12.5, fg).Style(s.FontWeight(w))
-						})
-					}
-				})
-			})
-		}
 
-		renderGroup("出版图书", "publish", publishCategories)
-		line(p)
-		renderGroup("网络小说", "webnovel", webnovelCategories)
-
-		if v.multiSourceActive() {
-			visSources := v.visibleHomeSources()
-			line(p)
-			ui.Column().Style(wide, s.Gap(8)).Children(func() {
-				ui.Row().Style(wide, middle).Children(func() {
-					txt("按书源浏览", 11.5, p.Subtle).Style(s.FontWeight(s.Semibold))
-					ui.Spacer()
-					if v.activeSourceID != "" {
-						action("全部书源", func() { v.selectHomeSource("") }).Children(func() {
-							txt("全部书源", 11, p.AccentInk).Style(s.FontWeight(s.Medium))
-						})
-					}
-				})
-				ui.Row().Style(wide, s.Gap(7), s.Wrap(true)).Children(func() {
-					for _, item := range visSources {
-						src := item
-						active := v.activeSourceID == src.ID
-						fg := p.Ink
-						bg := p.Layer
-						border := p.Line
-						w := s.Medium
-						if active {
-							fg = p.Base
-							bg = p.Ink
-							border = s.Transparent
-							w = s.Semibold
-						}
-						action("书源 "+src.Name, func() { v.selectHomeSource(src.ID) }).Style(
-							s.Height(30), s.PaddingX(13), s.Radius(10), middle,
-							s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
-							s.Hover(s.BorderColor(p.LineStrong)),
-						).Children(func() {
-							txt(src.Name, 12.5, fg).Style(s.FontWeight(w))
-						})
-					}
-				})
-
-				if v.activeSourceID != "" {
-					if activeSrc, ok := v.findVisibleHomeSource(v.activeSourceID); ok {
-						nativeCats := nativeCategoriesForSource(activeSrc)
-						if len(nativeCats) > 0 {
-							ui.Column().Style(wide, s.Gap(6), s.Padding(4, 0, 0, 0)).Children(func() {
-								txt(activeSrc.Name+" 原生分类", 11, p.Subtle).Style(s.FontWeight(s.Medium))
-								ui.Row().Style(wide, s.Gap(6), s.Wrap(true)).Children(func() {
-									allActive := v.activeNativeCat == ""
-									allFg, allBg := p.Muted, p.Layer
-									if allActive {
-										allFg, allBg = p.AccentInk, p.Accent.Alpha(.13)
-									}
-									action("全部 "+activeSrc.Name, func() { v.selectNativeCategory(activeSrc.ID, "") }).Style(
-										s.Height(26), s.PaddingX(10), s.Radius(8), middle,
-										s.Background(allBg), s.BorderWidth(1), s.BorderColor(p.Line),
-									).Children(func() {
-										txt("全部", 11.5, allFg).Style(s.FontWeight(s.Medium))
-									})
-									for _, nc := range nativeCats[:min(12, len(nativeCats))] {
-										c := nc
-										active := v.activeNativeCat == c.URL
-										fg := p.Ink
-										bg := p.Layer
-										border := p.Line
-										if active {
-											fg = p.AccentInk
-											bg = p.Accent.Alpha(.13)
-											border = p.Accent.Alpha(.28)
-										}
-										action(c.Name, func() { v.selectNativeCategory(activeSrc.ID, c.URL) }).Style(
-											s.Height(26), s.PaddingX(10), s.Radius(8), middle,
-											s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
-											s.Hover(s.BorderColor(p.LineStrong)),
-										).Children(func() {
-											txt(c.Name, 11.5, fg).Style(s.FontWeight(s.Medium))
-										})
-									}
-								})
+				renderGroup := func(title, channel string, cats []homeCategoryDef) {
+					ui.Column().Style(wide, s.Gap(8)).Children(func() {
+						ui.Row().Style(wide, middle).Children(func() {
+							txt(title, 11.5, p.Subtle).Style(s.FontWeight(s.Semibold))
+							ui.Spacer()
+							action("全部"+title, func() { v.selectHomeChannel(channel) }).Children(func() {
+								txt("看全部 →", 11, p.AccentInk).Style(s.FontWeight(s.Medium))
 							})
+						})
+						ui.Row().Style(wide, s.Gap(7), s.Wrap(true)).Children(func() {
+							for _, cat := range cats {
+								c := cat
+								active := v.homeCategory == c.id
+								fg := p.Ink
+								bg := p.Layer
+								border := p.Line
+								w := s.Medium
+								if active {
+									fg = p.Base
+									bg = p.Ink
+									border = s.Transparent
+									w = s.Semibold
+								}
+								action(c.label, func() { v.selectHomeCategory(c.id, c.channel) }).Style(
+									s.Height(30), s.PaddingX(13), s.Radius(10), middle,
+									s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
+									s.Hover(s.BorderColor(p.LineStrong)),
+								).Children(func() {
+									txt(c.label, 12.5, fg).Style(s.FontWeight(w))
+								})
+							}
+						})
+					})
+				}
+
+				renderGroup("出版图书", "publish", publishCategories)
+				line(p)
+				renderGroup("网络小说", "webnovel", webnovelCategories)
+
+				if v.multiSourceActive() {
+					visSources := v.visibleHomeSources()
+					line(p)
+					ui.Column().Style(wide, s.Gap(8)).Children(func() {
+						ui.Row().Style(wide, middle).Children(func() {
+							txt("按书源浏览", 11.5, p.Subtle).Style(s.FontWeight(s.Semibold))
+							ui.Spacer()
+							if v.activeSourceID != "" {
+								action("全部书源", func() { v.selectHomeSource("") }).Children(func() {
+									txt("全部书源", 11, p.AccentInk).Style(s.FontWeight(s.Medium))
+								})
+							}
+						})
+						ui.Row().Style(wide, s.Gap(7), s.Wrap(true)).Children(func() {
+							for _, item := range visSources {
+								src := item
+								active := v.activeSourceID == src.ID
+								fg := p.Ink
+								bg := p.Layer
+								border := p.Line
+								w := s.Medium
+								if active {
+									fg = p.Base
+									bg = p.Ink
+									border = s.Transparent
+									w = s.Semibold
+								}
+								action("书源 "+src.Name, func() { v.selectHomeSource(src.ID) }).Style(
+									s.Height(30), s.PaddingX(13), s.Radius(10), middle,
+									s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
+									s.Hover(s.BorderColor(p.LineStrong)),
+								).Children(func() {
+									txt(src.Name, 12.5, fg).Style(s.FontWeight(w))
+								})
+							}
+						})
+
+						if v.activeSourceID != "" {
+							if activeSrc, ok := v.findVisibleHomeSource(v.activeSourceID); ok {
+								nativeCats := nativeCategoriesForSource(activeSrc)
+								if len(nativeCats) > 0 {
+									ui.Column().Style(wide, s.Gap(6), s.Padding(4, 0, 0, 0)).Children(func() {
+										txt(activeSrc.Name+" 原生分类", 11, p.Subtle).Style(s.FontWeight(s.Medium))
+										ui.Row().Style(wide, s.Gap(6), s.Wrap(true)).Children(func() {
+											allActive := v.activeNativeCat == ""
+											allFg, allBg := p.Muted, p.Layer
+											if allActive {
+												allFg, allBg = p.AccentInk, p.Accent.Alpha(.13)
+											}
+											action("全部 "+activeSrc.Name, func() { v.selectNativeCategory(activeSrc.ID, "") }).Style(
+												s.Height(26), s.PaddingX(10), s.Radius(8), middle,
+												s.Background(allBg), s.BorderWidth(1), s.BorderColor(p.Line),
+											).Children(func() {
+												txt("全部", 11.5, allFg).Style(s.FontWeight(s.Medium))
+											})
+											for _, nc := range nativeCats[:min(12, len(nativeCats))] {
+												c := nc
+												active := v.activeNativeCat == c.URL
+												fg := p.Ink
+												bg := p.Layer
+												border := p.Line
+												if active {
+													fg = p.AccentInk
+													bg = p.Accent.Alpha(.13)
+													border = p.Accent.Alpha(.28)
+												}
+												action(c.Name, func() { v.selectNativeCategory(activeSrc.ID, c.URL) }).Style(
+													s.Height(26), s.PaddingX(10), s.Radius(8), middle,
+													s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
+													s.Hover(s.BorderColor(p.LineStrong)),
+												).Children(func() {
+													txt(c.Name, 11.5, fg).Style(s.FontWeight(s.Medium))
+												})
+											}
+										})
+									})
+								}
+							}
 						}
-					}
+					})
 				}
 			})
-		}
+		})
 	})
 }
 
-// homePortraitHero frames the tall, uncropped vertical portrait book cover inside
-// a soft book-tinted ambient stage surrounded by wrapped editorial text & queue.
+// homePortraitHero frames the tall, uncropped vertical portrait book cover directly on
+// the open atmospheric canvas with zero card boxes or outer borders.
 func (v *View) homePortraitHero(hero []magBook, idx int) {
 	p := v.pal
 	featured := hero[idx]
 	total := len(hero)
 	ctaLabel, ctaIcon, ctaFn := v.magPrimaryCTA(featured)
 
-	coverW := float32(204)
-	coverH := float32(298)
+	coverW := float32(208)
+	coverH := float32(304)
 	if v.contentW < 1040 {
-		coverW = 180
-		coverH = 264
+		coverW = 182
+		coverH = 266
 	}
 
-	badgeBg := featured.ambientColor().Alpha(.12)
-	badgeFg := p.AccentInk
-	if p.Dark {
-		badgeBg = featured.accentColor().Alpha(.18)
-	}
+	badgeBg, badgeFg := v.magPillColors(featured)
 
-	quoteBg := p.Base.Alpha(.72)
-	rowBg := p.Base.Alpha(.54)
-	rowHover := p.Base
-	if p.Dark {
-		quoteBg = p.Elevated.Alpha(.62)
-		rowBg = p.Elevated.Alpha(.42)
-		rowHover = p.Elevated
-	}
-
-	ui.Row().Style(
-		wide, s.Padding(22, 24), s.Radius(18), s.Gap(22), s.Align(s.Stretch),
-		s.BorderWidth(1), s.BorderColor(p.Line),
-	).Draw(func(pa *ui.Painter, r ui.Rect) {
-		v.drawHeroAura(pa, r, featured, 18)
-	}).Children(func() {
-		// LEFT WRAP COLUMN: Soft pill kicker, Serif title & subtitle, synopsis & tactile CTAs
-		ui.Column().Style(s.Grow(1.12), s.MinWidth(0), s.Justify(s.SpaceBetween), s.Gap(14)).Children(func() {
+	ui.Row().Style(wide, s.Padding(6, 0, 2, 0), s.Gap(28), s.Align(s.Stretch)).Children(func() {
+		// LEFT WRAP COLUMN: Soft book-tinted kicker pill, Serif title & subtitle, synopsis & CTAs
+		ui.Column().Style(s.Grow(1.12), s.MinWidth(0), s.Justify(s.SpaceBetween), s.Gap(16)).Children(func() {
 			ui.Column().Style(wide, s.Gap(10)).Children(func() {
 				ui.Row().Style(middle, s.Gap(6)).Children(func() {
-					ui.Box().Style(
-						s.Height(23), s.PaddingX(10), s.Radius(12), middle,
-						s.Background(badgeBg),
-					).Children(func() {
-						txt(featured.Category+" · "+featured.Badge, 11, badgeFg).Style(s.FontWeight(s.Semibold))
-					})
+					pillBadge(featured.Category+" · "+featured.Badge, 11, 22, 9, badgeBg, badgeFg)
 				})
 
 				action(featured.Title, ctaFn).Style(wide, s.Justify(s.Start)).Children(func() {
 					ui.Text(featured.Title).Style(
-						wide, s.Font(design.Serif), s.FontSize(28), s.FontWeight(s.Semibold),
-						s.TextColor(p.Ink), s.LineHeight(1.22), s.MaxLines(2),
+						wide, s.Font(design.Serif), s.FontSize(30), s.FontWeight(s.Semibold),
+						s.TextColor(p.Ink), s.LineHeight(1.2), s.MaxLines(2),
 					)
 				})
 
 				if subline := strings.TrimPrefix(featured.Headline, featured.Title+"："); subline != "" && subline != featured.Title {
 					ui.Text(subline).Style(
-						wide, s.Font(design.Serif), s.FontSize(14),
+						wide, s.Font(design.Serif), s.FontSize(14.5),
 						s.TextColor(p.Ink.Alpha(.78)), s.LineHeight(1.42), s.MaxLines(1),
 					)
 				}
@@ -1096,7 +1779,7 @@ func (v *View) homePortraitHero(hero []magBook, idx int) {
 				if featured.Description != "" {
 					ui.Text(featured.Description).Style(
 						wide, s.FontSize(13.5), s.TextColor(p.Muted),
-						s.LineHeight(1.68), s.MaxLines(4),
+						s.LineHeight(1.72), s.MaxLines(4),
 					)
 				}
 			})
@@ -1118,52 +1801,49 @@ func (v *View) homePortraitHero(hero []magBook, idx int) {
 			})
 		})
 
-		// CENTER STAGE: Uncropped Vertical Portrait Book Cover floating over its own ambient aura
-		ui.Column().Style(s.Width(coverW+8), s.NoShrink(true), middle, s.Gap(12)).Children(func() {
-			v.magCover(featured, coverW, coverH, 8, true, ctaFn)
+		// CENTER STAGE: Uncropped vertical portrait book cover resting directly in ambient light
+		ui.Column().Style(s.Width(coverW+8), s.NoShrink(true), middle, s.Gap(14)).Children(func() {
+			v.magCover(featured, coverW, coverH, 7, true, ctaFn)
 			if total > 1 {
 				v.heroCarouselPager(total, idx)
 			}
 		})
 
-		// RIGHT WRAP COLUMN: Soft Quote Card + Tactile Vertical-Cover Carousel Queue
-		ui.Column().Style(s.Grow(0.96), s.MinWidth(0), s.Justify(s.SpaceBetween), s.Gap(12)).Children(func() {
-			// Upper floating soft quote surface
-			ui.Column().Style(
-				wide, s.Padding(12, 14), s.Radius(13), s.Gap(8),
-				s.Background(quoteBg), s.BorderWidth(1), s.BorderColor(p.Line),
-			).Children(func() {
-				txt("书摘", 10.5, p.Subtle).Style(s.FontWeight(s.Semibold), s.LetterSpacing(.5))
+		// RIGHT WRAP COLUMN: Unboxed pull quote + borderless hover-only Today queue
+		ui.Column().Style(s.Grow(0.96), s.MinWidth(0), s.Justify(s.SpaceBetween), s.Gap(16)).Children(func() {
+			// Pure editorial pull-quote (ZERO card background, ZERO border)
+			ui.Column().Style(wide, s.Gap(8), s.Padding(2, 0)).Children(func() {
+				txt("书摘", 11, p.Subtle).Style(s.FontWeight(s.Semibold), s.LetterSpacing(.6))
 				quote := featured.PullQuote
 				if quote == "" {
 					quote = featured.EditorNote
 				}
 				if quote != "" {
-					ui.Row().Style(wide, s.Gap(10), s.Align(s.Stretch)).Children(func() {
-						barCol := featured.ambientColor().Alpha(.72)
+					ui.Row().Style(wide, s.Gap(12), s.Align(s.Stretch)).Children(func() {
+						barCol := featured.ambientColor().Alpha(.78)
 						if p.Dark {
-							barCol = featured.accentColor().Alpha(.82)
+							barCol = featured.accentColor().Alpha(.88)
 						}
-						ui.Box().Style(s.Width(3), s.Height(s.Fill), s.Radius(2), s.Background(barCol), s.NoShrink(true))
+						ui.Box().Style(s.Width(2.5), s.Height(s.Fill), s.Radius(2), s.Background(barCol), s.NoShrink(true))
 						ui.Text("“"+quote+"”").Style(
-							grow, s.Font(design.Serif), s.FontSize(13.5),
-							s.TextColor(p.Ink), s.LineHeight(1.58), s.MaxLines(3),
+							grow, s.Font(design.Serif), s.FontSize(14),
+							s.TextColor(p.Ink), s.LineHeight(1.62), s.MaxLines(3),
 						)
 					})
 				}
 				if featured.EditorNote != "" && featured.EditorNote != quote {
 					ui.Text(featured.EditorNote).Style(
-						wide, s.FontSize(11.5), s.TextColor(p.Muted),
-						s.LineHeight(1.54), s.MaxLines(2),
+						wide, s.FontSize(12), s.TextColor(p.Muted),
+						s.LineHeight(1.58), s.MaxLines(2),
 					)
 				}
 			})
 
-			// Lower interactive portrait-cover queue
+			// Unboxed "今日推荐" switcher (transparent at rest, soft wash on hover)
 			if total > 1 {
-				ui.Column().Style(wide, s.Gap(6)).Children(func() {
-					ui.Row().Style(wide, middle, s.PaddingX(4)).Children(func() {
-						txt("今日推荐", 11, p.Subtle).Style(s.FontWeight(s.Semibold), s.LetterSpacing(.4))
+				ui.Column().Style(wide, s.Gap(2)).Children(func() {
+					ui.Row().Style(wide, middle, s.Padding(0, 4, 6, 4)).Children(func() {
+						txt("今日推荐", 11, p.Subtle).Style(s.FontWeight(s.Semibold), s.LetterSpacing(.5))
 						ui.Spacer()
 						txt(fmt.Sprintf("%02d / %02d", idx+1, total), 11, p.Subtle).Style(s.Font(design.Roman))
 					})
@@ -1173,17 +1853,20 @@ func (v *View) homePortraitHero(hero []magBook, idx int) {
 						slideIdx := (idx + offset) % total
 						slide := hero[slideIdx]
 						targetIdx := slideIdx
+						if shown > 0 {
+							line(p)
+						}
 						shown++
 						action("切换到 "+slide.Title, func() {
 							v.heroIndex = targetIdx
 							v.changed()
 						}).Style(
-							wide, s.Height(52), s.Padding(4, 8), s.Radius(11), s.Gap(10),
+							wide, s.Height(54), s.Padding(4, 6), s.Radius(8), s.Gap(11),
 							middle, s.Justify(s.Start),
-							s.Background(rowBg), s.BorderWidth(1), s.BorderColor(p.Line),
-							s.Hover(s.Background(rowHover), s.Translate(0, -1)),
+							s.Background(s.Transparent),
+							s.Hover(s.Background(p.Layer.Alpha(.85))),
 						).Children(func() {
-							v.magCover(slide, 30, 42, 3.5, false, nil)
+							v.magCover(slide, 29, 42, 3, false, nil)
 							ui.Column().Style(grow, s.Gap(2)).Children(func() {
 								txt(slide.Title, 13, p.Ink).Style(wide, s.Font(design.Serif), s.FontWeight(s.Semibold))
 								txt(slide.Author+" · "+slide.Category, 11, p.Muted).Style(wide)
@@ -1202,23 +1885,16 @@ func (v *View) heroCarouselPager(total, idx int) {
 	if total <= 1 {
 		return
 	}
-	pillBg := p.Base.Alpha(.86)
-	if p.Dark {
-		pillBg = p.Elevated.Alpha(.86)
-	}
-	ui.Row().Style(
-		middle, s.Gap(8), s.Padding(3, 6), s.Radius(16),
-		s.Background(pillBg), s.BorderWidth(1), s.BorderColor(p.Line),
-	).Children(func() {
+	ui.Row().Style(middle, s.Gap(8)).Children(func() {
 		navBtn := func(tip, ic string, step int) {
 			action(tip, func() {
-				v.heroIndex = (idx + step + total) % total
-				v.changed()
+				v.setHeroIndex((idx + step + total) % total)
 			}).Tooltip(tip).Style(
-				s.Size(22), s.Radius(11), middle, s.Justify(s.Center),
+				s.Size(22), s.Radius(6), middle, s.Justify(s.Center),
 				s.Hover(s.Background(p.Layer)),
+				s.Pressed(s.Scale(0.92)),
 			).Children(func() {
-				v.icon(ic, 12, p.Muted)
+				v.icon(ic, 12, p.Subtle)
 			})
 		}
 		navBtn("上一本封面", "chevron-left", -1)
@@ -1226,17 +1902,17 @@ func (v *View) heroCarouselPager(total, idx int) {
 			for i := range total {
 				slideIdx := i
 				active := slideIdx == idx
-				w := float32(5)
-				col := p.Ink.Alpha(.20)
-				if active {
-					w = 15
-					col = p.Ink
-				}
 				action(fmt.Sprintf("封面 %d", slideIdx+1), func() {
-					v.heroIndex = slideIdx
-					v.changed()
+					v.setHeroIndex(slideIdx)
 				}).Style(s.Padding(4, 1), middle).Children(func() {
-					ui.Box().Style(s.Width(w), s.Height(5), s.Radius(3), s.Background(col))
+					if active {
+						ui.Box().Style(
+							s.Width(16), s.Height(4), s.Radius(2), s.Background(p.AccentInk),
+							ui.Animate(&ui.Transition{Animation: glideSpring, Match: heroDotMatch{}}),
+						)
+					} else {
+						ui.Box().Style(s.Width(5), s.Height(4), s.Radius(2), s.Background(p.Ink.Alpha(.18)))
+					}
 				})
 			}
 		})
@@ -1244,7 +1920,7 @@ func (v *View) heroCarouselPager(total, idx int) {
 	})
 }
 
-// homeReviewColumns renders 3 soft-breathing rounded editorial bays (no stiff ruler grid).
+// homeReviewColumns renders 3 open borderless editorial book columns with jewel-like book-tinted category tags.
 func (v *View) homeReviewColumns(items []magBook, cols int) {
 	p := v.pal
 	if len(items) == 0 {
@@ -1258,9 +1934,9 @@ func (v *View) homeReviewColumns(items []magBook, cols int) {
 	start := page * cols
 	visible := items[start:min(len(items), start+cols)]
 
-	ui.Column().Style(wide, s.Gap(14)).Children(func() {
+	ui.Column().Style(wide, s.Gap(18)).Children(func() {
 		ui.Row().Style(wide, middle).Children(func() {
-			txt("精选推荐", 15.5, p.Ink).Style(s.FontWeight(s.Semibold))
+			txt("精选推荐", 16, p.Ink).Style(s.FontWeight(s.Semibold))
 			ui.Spacer()
 			if totalPages > 1 {
 				ui.Row().Style(middle, s.Gap(4)).Children(func() {
@@ -1277,42 +1953,33 @@ func (v *View) homeReviewColumns(items []magBook, cols int) {
 			}
 		})
 
-		ui.Row().Style(wide, s.Gap(14), s.Align(s.Stretch)).Children(func() {
+		ui.Row().Style(wide, s.Gap(26), s.Align(s.Start)).Children(func() {
 			for _, item := range visible {
 				m := item
-				bayBg := p.Layer.Alpha(.72)
-				if p.Dark {
-					bayBg = p.Layer.Alpha(.78)
-				}
+				tagBg, tagFg := v.magPillColors(m)
 				ui.Column().Style(
-					grow, s.Gap(10), s.Padding(14), s.Radius(14),
-					s.Background(bayBg), s.BorderWidth(1), s.BorderColor(p.Line),
+					grow, s.Gap(11), s.Padding(6, 4), s.Radius(10),
 					s.Cursor(s.CursorPointer),
-					s.Hover(s.Background(p.Layer), s.BorderColor(p.LineStrong), s.Translate(0, -2)),
+					s.Hover(s.Background(p.Layer.Alpha(.72))), microTr,
 				).OnClick(func() { v.openMagBook(m) }).Children(func() {
-					ui.Row().Style(wide, s.Gap(12), s.Align(s.Start)).Children(func() {
-						v.magCover(m, 76, 112, 5, false, nil)
+					ui.Row().Style(wide, s.Gap(14), s.Align(s.Start)).Children(func() {
+						v.magCover(m, 78, 114, 5, true, nil)
 						ui.Column().Style(grow, s.Gap(5)).Children(func() {
 							ui.Row().Style(middle).Children(func() {
-								ui.Box().Style(
-									s.Height(20), s.PaddingX(8), s.Radius(10), middle,
-									s.Background(m.ambientColor().Alpha(.12)),
-								).Children(func() {
-									txt(m.Category, 10.5, p.AccentInk).Style(s.FontWeight(s.Semibold))
-								})
+								pillBadge(m.Category, 10.5, 20, 8, tagBg, tagFg)
 							})
 							ui.Text(m.Title).Style(
 								wide, s.Font(design.Serif), s.FontSize(16), s.FontWeight(s.Semibold),
-								s.TextColor(p.Ink), s.LineHeight(1.26), s.MaxLines(2),
+								s.TextColor(p.Ink), s.LineHeight(1.28), s.MaxLines(2),
 							)
-							txt(m.Author, 11.5, p.Muted).Style(wide)
+							txt(m.Author, 12, p.Muted).Style(wide)
 							txt(m.Score+" · "+m.ReadTime, 11, p.Subtle).Style(wide)
 						})
 					})
 					if m.Description != "" {
 						ui.Text(m.Description).Style(
 							wide, s.FontSize(12.5), s.TextColor(p.Muted),
-							s.LineHeight(1.62), s.MaxLines(3),
+							s.LineHeight(1.66), s.MaxLines(3),
 						)
 					}
 				})
@@ -1395,12 +2062,7 @@ func (v *View) homeSourceSwimlanes() {
 							txt("需登录", 11, p.AccentInk).Style(s.FontWeight(s.Semibold))
 						})
 					} else if lane.Error != "" {
-						ui.Box().Style(
-							s.Height(22), s.PaddingX(8), s.Radius(11), middle,
-							s.Background(p.Layer), s.BorderWidth(1), s.BorderColor(p.Line),
-						).Children(func() {
-							txt("暂时不可用", 11, p.Muted).Style(s.FontWeight(s.Medium))
-						})
+						pillBadge("暂时不可用", 11, 22, 8, p.Layer, p.Muted, s.BorderWidth(1), s.BorderColor(p.Line))
 					}
 					ui.Spacer()
 					if len(lane.Books) > 0 {
@@ -1434,16 +2096,14 @@ func (v *View) homeSourceSwimlanes() {
 					})
 				} else if lane.NeedsAuth {
 					ui.Row().Style(
-						wide, s.Padding(10, 14), s.Radius(12), middle, s.Gap(10),
-						s.Background(p.Layer.Alpha(.65)), s.BorderWidth(1), s.BorderColor(p.Line),
+						wide, s.Padding(8, 4), middle, s.Gap(10),
 					).Children(func() {
 						txt("登录后自动同步此书源内容，不影响其他书源展示。", 12, p.Muted).Style(grow)
 						v.compactButton("前往登录", "arrow-right", false, func() { v.OpenSettings(0) })
 					})
 				} else if lane.Error != "" {
 					ui.Row().Style(
-						wide, s.Padding(10, 14), s.Radius(12), middle, s.Gap(10),
-						s.Background(p.Layer.Alpha(.50)), s.BorderWidth(1), s.BorderColor(p.Line),
+						wide, s.Padding(8, 4), middle, s.Gap(10),
 					).Children(func() {
 						txt("此书源暂时不可用，其他书源内容已正常展示。", 12, p.Muted).Style(grow)
 					})
@@ -1453,59 +2113,62 @@ func (v *View) homeSourceSwimlanes() {
 	})
 }
 
-// homeReadingStream renders the continuous scrollable discovery list ("更多推荐").
+// homeReadingStream renders the continuous hairline-divided book directory ("更多推荐").
 func (v *View) homeReadingStream(items []magBook) {
 	p := v.pal
 	if len(items) == 0 {
 		return
 	}
 	visible := items[:min(len(items), 12)]
-	ui.Column().Style(wide, s.Gap(12), s.Padding(6, 0, 0, 0)).Children(func() {
-		ui.Row().Style(wide, middle).Children(func() {
-			txt("更多推荐", 15.5, p.Ink).Style(s.FontWeight(s.Semibold))
+	ui.Column().Style(wide, s.Gap(6)).Children(func() {
+		ui.Row().Style(wide, middle, s.Padding(0, 0, 8, 0)).Children(func() {
+			txt("更多推荐", 16, p.Ink).Style(s.FontWeight(s.Semibold))
 			ui.Spacer()
 			txt(fmt.Sprintf("共 %d 本", len(visible)), 11.5, p.Subtle)
 		})
 
-		ui.Column().Style(wide, s.Gap(8)).Children(func() {
-			for _, item := range visible {
+		ui.Column().Style(wide).Children(func() {
+			for i, item := range visible {
 				m := item
 				quickLabel, quickIcon, quickFn := v.magPrimaryCTA(m)
+				if i > 0 {
+					line(p)
+				}
+				tagBg, tagFg := v.magPillColors(m)
 				ui.Row().Style(
-					wide, s.Padding(14, 14), s.Radius(14), s.Gap(18), s.Align(s.Start),
-					s.Background(p.Layer.Alpha(.55)), s.BorderWidth(1), s.BorderColor(p.Line),
+					wide, s.Padding(14, 8), s.Radius(10), s.Gap(18), s.Align(s.Start),
+					s.Background(s.Transparent),
 					s.Cursor(s.CursorPointer),
-					s.Hover(s.Background(p.Layer), s.BorderColor(p.LineStrong)),
+					s.Hover(s.Background(p.Layer.Alpha(.72))), microTr,
 				).OnClick(func() { v.openMagBook(m) }).Children(func() {
-					v.magCover(m, 80, 118, 5.5, true, func() { v.openMagBook(m) })
-					ui.Column().Style(grow, s.Gap(5)).Children(func() {
+					v.magCover(m, 68, 100, 4.5, true, func() { v.openMagBook(m) })
+					ui.Column().Style(grow, s.MinWidth(0), s.Gap(4)).Children(func() {
 						ui.Row().Style(wide, middle, s.Gap(8)).Children(func() {
-							ui.Box().Style(
-								s.Height(20), s.PaddingX(8), s.Radius(10), middle,
-								s.Background(m.ambientColor().Alpha(.12)),
-							).Children(func() {
-								txt(m.Category+" · "+m.Badge, 10.5, p.AccentInk).Style(s.FontWeight(s.Semibold))
-							})
+							pillBadge(m.Category+" · "+m.Badge, 10.5, 20, 8, tagBg, tagFg)
+							txt(m.Author, 11.5, p.Muted)
+							if m.Year != "" {
+								txt("·  "+m.Year, 11.5, p.Subtle)
+							}
 							ui.Spacer()
-							txt(m.Score, 11.5, p.Ink).Style(s.FontWeight(s.Semibold))
+							txt(m.Score, 12, p.Ink).Style(s.Font(design.Roman), s.FontWeight(s.Semibold))
 						})
 						titleLine := m.Title
 						if m.Headline != "" && m.Headline != m.Title {
 							titleLine = m.Title + " — " + m.Headline
 						}
 						ui.Text(titleLine).Style(
-							wide, s.Font(design.Serif), s.FontSize(16.5), s.FontWeight(s.Semibold),
-							s.TextColor(p.Ink), s.LineHeight(1.34), s.MaxLines(2),
+							wide, s.Font(design.Serif), s.FontSize(16), s.FontWeight(s.Semibold),
+							s.TextColor(p.Ink), s.LineHeight(1.34), s.MaxLines(1),
 						)
-						txt(m.Author+"  ·  "+m.Year+"  ·  "+m.Format+"  "+m.Size, 11.5, p.Subtle).Style(wide)
 						if m.Description != "" {
 							ui.Text(m.Description).Style(
-								wide, s.FontSize(13), s.TextColor(p.Muted),
+								wide, s.FontSize(12.5), s.TextColor(p.Muted),
 								s.LineHeight(1.62), s.MaxLines(2),
 							)
 						}
-						gap(2)
-						ui.Row().Style(middle).Children(func() {
+						ui.Row().Style(wide, middle, s.Gap(12), s.Padding(3, 0, 0, 0)).Children(func() {
+							txt(m.Format+"  "+m.Size, 11, p.Subtle).Style(s.Font(design.Roman))
+							ui.Spacer()
 							v.compactButton(quickLabel, quickIcon, false, quickFn)
 						})
 					})
@@ -1522,30 +2185,41 @@ func (v *View) homeFeedFooter() {
 		if v.zlibLoading {
 			label = "正在加载下一批书目…"
 		}
-		ui.Row().Style(wide, s.Justify(s.Center), s.Padding(8, 0)).Children(func() {
+		ui.Row().Style(wide, s.Justify(s.Center), s.Padding(12, 0)).Children(func() {
 			v.compactButton(label, "sync", false, v.loadMoreZLibraryFeed)
 		})
 		return
 	}
-	ui.Row().Style(
-		wide, s.Padding(16, 18), s.Radius(14), middle, s.Gap(14),
-		s.Background(p.Layer), s.BorderWidth(1), s.BorderColor(p.Line),
-	).Children(func() {
-		v.icon("globe", 24, p.AccentInk)
-		ui.Column().Style(grow, s.Gap(3)).Children(func() {
-			txt("连接 Z-Library 插件，同步实时推荐流与全站一键下载", 13.5, p.Ink).Style(s.FontWeight(s.Semibold))
-			txt("已自动内置安装 noctua.zlibrary 沙箱插件，登录后首页将自动刷新实时书单。", 12, p.Muted).Style(wide)
+	line(p)
+	if _, hasZlib := v.zlibraryPlugin(); hasZlib {
+		ui.Row().Style(wide, s.Padding(14, 4), middle, s.Gap(14)).Children(func() {
+			v.icon("globe", 20, p.AccentInk)
+			ui.Column().Style(grow, s.Gap(2)).Children(func() {
+				txt("连接 Z-Library 插件，同步实时推荐流与全站一键下载", 13, p.Ink).Style(s.FontWeight(s.Semibold))
+				txt("登录后书库与首页将自动刷新实时书单与排行榜。", 11.5, p.Muted).Style(wide)
+			})
+			v.compactButton("登录 Z-Library", "arrow-right", true, func() { v.OpenSettings(0) })
 		})
-		v.compactButton("登录 Z-Library", "arrow-right", true, func() { v.OpenSettings(0) })
-	})
+		return
+	}
+	if len(v.Plugins) == 0 && len(v.Sources) == 0 {
+		ui.Row().Style(wide, s.Padding(14, 4), middle, s.Gap(14)).Children(func() {
+			v.icon("globe", 20, p.AccentInk)
+			ui.Column().Style(grow, s.Gap(2)).Children(func() {
+				txt("安装书源插件，拓展在线发现、排行榜与一键下载", 13, p.Ink).Style(s.FontWeight(s.Semibold))
+				txt("在「设置 → 书源与净化」中选择本地插件目录或 .zip 即可加载外部书源。", 11.5, p.Muted).Style(wide)
+			})
+			v.compactButton("安装书源插件", "plus", true, func() { v.OpenSettings(0) })
+		})
+	}
 }
 
-// homeRankingRail renders the floating companion right Ranking panel.
-// In single-source mode (<= 1 visible home source), it keeps the exact 4-tab
-// 热门 / 推荐 / 新书 / 口碑 layout untouched. In multi-source mode (>= 2 visible
-// home sources), it adds a lightweight source selector and dynamically renders
-// the active source's declared chart tabs.
-func (v *View) homeRankingRail(ranked []magBook, scrollable bool) {
+// homeRankingRail renders the flush borderless companion right Ranking panel with
+// accent-blue underline tabs, subtle Top-3 rank tints, and hairline rows.
+// In single-source mode (<= 1 visible home source), it shows the 4 tabs 热门/推荐/新书/口碑.
+// In multi-source mode (>= 2 visible home sources), it adds a lightweight source selector
+// and dynamically renders the active source's declared chart tabs.
+func (v *View) homeRankingRail(ranked []magBook, railBg s.Color, scrollable bool) {
 	p := v.pal
 	pl, hasZlib := v.zlibraryPlugin()
 	multi := v.multiSourceActive()
@@ -1561,9 +2235,14 @@ func (v *View) homeRankingRail(ranked []magBook, scrollable bool) {
 		rankTitle = "网文 · 排行榜"
 	}
 
-	ui.Column().Style(wide, grow, s.MinHeight(0), s.Background(p.Base)).Children(func() {
+	hoverBg := p.Base.Alpha(.85)
+	if p.Dark {
+		hoverBg = p.Elevated.Alpha(.65)
+	}
+
+	ui.Column().Style(wide, grow, s.MinHeight(0), s.Background(railBg)).Children(func() {
 		// Header Row 1: Title + optional source cycle pill (4+ sources) + optional 总榜 / refresh
-		ui.Row().Style(wide, s.Padding(16, 16, 8, 16), middle, s.Gap(6)).Children(func() {
+		ui.Row().DragWindow().Style(wide, s.Padding(18, 18, 10, 18), middle, s.Gap(6)).Children(func() {
 			txt(rankTitle, 15.5, p.Ink).Style(s.FontWeight(s.Semibold))
 			ui.Spacer()
 			if multi && len(visSources) > 3 && hasActiveSrc {
@@ -1589,7 +2268,7 @@ func (v *View) homeRankingRail(ranked []magBook, scrollable bool) {
 					s.Height(24), s.PaddingX(8), s.Radius(12), middle,
 					s.Background(p.Layer), s.Hover(s.Background(p.Elevated)),
 				).Children(func() {
-					txt("总榜", 11, p.Muted).Style(s.FontWeight(s.Medium))
+					txt("总榜", 11, p.AccentInk).Style(s.FontWeight(s.Medium))
 				})
 			}
 			if multi {
@@ -1604,66 +2283,60 @@ func (v *View) homeRankingRail(ranked []magBook, scrollable bool) {
 
 		// Multi-source inline 1-click source switcher when 2–3 home sources exist
 		if multi && len(visSources) <= 3 {
-			ui.Box().Style(wide, s.Padding(0, 14, 8, 14)).Children(func() {
-				ui.Row().Style(wide, middle, s.Gap(6), s.Wrap(true)).Children(func() {
-					for _, item := range visSources {
-						src := item
-						active := hasActiveSrc && activeSrc.ID == src.ID
-						fg, bg, border := p.Muted, p.Layer, p.Line
-						w := s.Medium
-						if active {
-							fg = p.AccentInk
-							bg = p.Accent.Alpha(.13)
-							border = p.Accent.Alpha(.28)
-							w = s.Semibold
-						}
-						action("榜单书源 "+src.Name, func() { v.selectRankSource(src.ID) }).Style(
-							s.Height(25), s.PaddingX(10), s.Radius(12.5), middle,
-							s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
-							s.Hover(s.BorderColor(p.LineStrong)),
-						).Children(func() {
-							txt(src.Name, 11.5, fg).Style(s.FontWeight(w))
-						})
+			ui.Row().Style(wide, s.Padding(0, 18, 8, 18), middle, s.Gap(6), s.Wrap(true)).Children(func() {
+				for _, item := range visSources {
+					src := item
+					active := hasActiveSrc && activeSrc.ID == src.ID
+					fg, bg := p.Muted, s.Transparent
+					w := s.Medium
+					if active {
+						fg = p.AccentInk
+						bg = p.Accent.Alpha(.12)
+						w = s.Semibold
 					}
-				})
+					action("榜单书源 "+src.Name, func() { v.selectRankSource(src.ID) }).Style(
+						s.Height(24), s.PaddingX(9), s.Radius(12), middle,
+						s.Background(bg),
+						s.Hover(s.Background(hoverBg)),
+					).Children(func() {
+						txt(src.Name, 11.5, fg).Style(s.FontWeight(w))
+					})
+				}
 			})
 		}
 
-		// Header Row 2: Chart tabs (dynamic per source in multi-source mode; fixed 4-tab in single-source mode)
+		// Header Row 2: Clean underline chart tabs with gliding accent-blue active bar
 		if multi {
 			charts := v.activeRankCharts()
 			activeChartID := v.effectiveRankChartID()
 			if len(charts) > 1 {
-				ui.Box().Style(wide, s.Padding(0, 14, 10, 14)).Children(func() {
-					ui.Row().Style(
-						wide, s.Height(30), s.Padding(3), s.Radius(12), middle, s.Gap(2),
-						s.Background(p.Layer),
-					).Children(func() {
-						for _, item := range charts[:min(5, len(charts))] {
-							ch := item
-							active := activeChartID == ch.ID
-							bg := s.Transparent
-							fg := p.Muted
-							w := s.Regular
-							if active {
-								bg = p.Base
-								if p.Dark {
-									bg = p.Elevated
-								}
-								fg = p.Ink
-								w = s.Semibold
-							}
-							action(ch.Name, func() { v.selectRankChart(ch.ID) }).Style(
-								grow, s.Height(24), s.Radius(9), middle, s.Justify(s.Center),
-								s.Background(bg),
-							).Children(func() {
-								txt(ch.Name, 11.5, fg).Style(s.FontWeight(w))
-							})
+				ui.Row().Style(wide, s.Padding(0, 18, 0, 18), s.Gap(18)).Children(func() {
+					for _, item := range charts[:min(5, len(charts))] {
+						ch := item
+						active := activeChartID == ch.ID
+						fg := p.Muted
+						w := s.Regular
+						if active {
+							fg = p.Ink
+							w = s.Semibold
 						}
-					})
+						action(ch.Name, func() { v.selectRankChart(ch.ID) }).Style(
+							s.Direction(s.Vertical), s.Align(s.Center), s.Gap(7),
+						).Children(func() {
+							txt(ch.Name, 12.5, fg).Style(s.FontWeight(w))
+							ui.Box().Style(s.Width(20), s.Height(2)).Children(func() {
+								if active {
+									ui.Box().Style(
+										s.Width(20), s.Height(2), s.Radius(1), s.Background(p.AccentInk),
+										ui.Animate(&ui.Transition{Animation: glideSpring, Match: rankTabBarMatch{}}),
+									)
+								}
+							})
+						})
+					}
 				})
 			} else if len(charts) == 1 {
-				ui.Row().Style(wide, s.Padding(0, 16, 8, 16), middle, s.Gap(6)).Children(func() {
+				ui.Row().Style(wide, s.Padding(0, 18, 8, 18), middle, s.Gap(6)).Children(func() {
 					txt(charts[0].Name, 11.5, p.Subtle).Style(s.FontWeight(s.Semibold))
 					if hasActiveSrc {
 						txt("·  "+activeSrc.Name, 11, p.Subtle)
@@ -1671,37 +2344,35 @@ func (v *View) homeRankingRail(ranked []magBook, scrollable bool) {
 				})
 			}
 		} else {
-			ui.Box().Style(wide, s.Padding(0, 14, 10, 14)).Children(func() {
-				ui.Row().Style(
-					wide, s.Height(30), s.Padding(3), s.Radius(12), middle, s.Gap(2),
-					s.Background(p.Layer),
-				).Children(func() {
-					for idx, label := range []string{"热门", "推荐", "新书", "口碑"} {
-						i := idx
-						active := v.rankTab == i
-						bg := s.Transparent
-						fg := p.Muted
-						w := s.Regular
-						if active {
-							bg = p.Base
-							if p.Dark {
-								bg = p.Elevated
-							}
-							fg = p.Ink
-							w = s.Semibold
-						}
-						action(label, func() { v.rankTab = i; v.changed() }).Style(
-							grow, s.Height(24), s.Radius(9), middle, s.Justify(s.Center),
-							s.Background(bg),
-						).Children(func() {
-							txt(label, 11.5, fg).Style(s.FontWeight(w))
-						})
+			ui.Row().Style(wide, s.Padding(0, 18, 0, 18), s.Gap(20)).Children(func() {
+				for idx, label := range []string{"热门", "推荐", "新书", "口碑"} {
+					i := idx
+					active := v.rankTab == i
+					fg := p.Muted
+					w := s.Regular
+					if active {
+						fg = p.Ink
+						w = s.Semibold
 					}
-				})
+					action(label, func() { v.rankTab = i; v.changed() }).Style(
+						s.Direction(s.Vertical), s.Align(s.Center), s.Gap(7),
+					).Children(func() {
+						txt(label, 12.5, fg).Style(s.FontWeight(w))
+						ui.Box().Style(s.Width(20), s.Height(2)).Children(func() {
+							if active {
+								ui.Box().Style(
+									s.Width(20), s.Height(2), s.Radius(1), s.Background(p.AccentInk),
+									ui.Animate(&ui.Transition{Animation: glideSpring, Match: rankTabBarMatch{}}),
+								)
+							}
+						})
+					})
+				}
 			})
 		}
+		line(p)
 
-		// Soft Z-Library companion chip (single-source mode or when Z-Library is active rank source)
+		// Quiet 1-line Z-Library companion link (no heavy box)
 		showZlibChip := hasZlib && (!multi || (hasActiveSrc && activeSrc.ID == zlibraryPluginID))
 		if showZlibChip {
 			statusText := "Z-Library 插件已安装 · 登录同步热榜"
@@ -1716,48 +2387,65 @@ func (v *View) homeRankingRail(ranked []magBook, scrollable bool) {
 				statusText = fmt.Sprintf("Z-Library 实时榜单 · %d 本", max(len(v.zlibPop), len(v.zlibRec)))
 				btnText = "设置"
 			}
-			ui.Box().Style(wide, s.Padding(0, 14, 10, 14)).Children(func() {
-				action(statusText, func() { v.OpenSettings(0) }).Style(
-					wide, s.Height(32), s.PaddingX(11), s.Radius(11), middle, s.Gap(7),
-					s.Background(p.Layer),
-					s.Hover(s.Background(p.Elevated)),
-				).Children(func() {
-					ui.Box().Style(s.Size(6), s.Radius(3), s.Background(dotCol))
-					txt(statusText, 11, p.Muted).Style(grow)
-					txt(btnText, 11, p.AccentInk).Style(s.FontWeight(s.Semibold))
-				})
+			action(statusText, func() { v.OpenSettings(0) }).Style(
+				wide, s.Padding(9, 18), middle, s.Gap(7),
+				s.Hover(s.Background(hoverBg)),
+			).Children(func() {
+				ui.Box().Style(s.Size(6), s.Radius(3), s.Background(dotCol))
+				txt(statusText, 11, p.Muted).Style(grow)
+				txt(btnText, 11, p.AccentInk).Style(s.FontWeight(s.Semibold))
 			})
+			line(p)
 		}
 
 		renderRows := func() {
-			ui.Column().Style(wide, s.Padding(2, 10, 24, 10), s.Gap(3)).Children(func() {
-				for i, item := range ranked[:min(len(ranked), 14)] {
+			if len(ranked) == 0 {
+				ui.Column().Style(wide, grow, s.Padding(0, 20, 36, 20), middle, s.Justify(s.Center), s.Gap(8)).Children(func() {
+					v.wireframeSchematic(wireRanking, 136, 84)
+					gap(2)
+					txt("暂无榜单数据", 13, p.Muted).Style(s.FontWeight(s.Medium))
+					txt("安装并登录书源后自动同步", 11.5, p.Subtle)
+				})
+				return
+			}
+			ui.Column().Style(wide, s.Padding(6, 10, 28, 10), s.Gap(1)).Children(func() {
+				for i, item := range ranked[:min(len(ranked), 15)] {
 					m := item
 					rankCol := p.Subtle
 					rankBg := s.Transparent
-					if i < 3 {
+					rankW := s.Regular
+					switch i {
+					case 0:
+						rankCol = p.Gold
+						rankBg = p.Gold.Alpha(.14)
+						rankW = s.Semibold
+					case 1, 2:
 						rankCol = p.AccentInk
 						rankBg = p.Accent.Alpha(.11)
+						rankW = s.Semibold
 					}
 
+					if i > 0 {
+						ui.Box().Style(wide, s.Padding(0, 8)).Children(func() { line(p) })
+					}
 					action(m.Title, func() { v.openMagBook(m) }).Style(
-						wide, s.Height(62), s.PaddingX(8), s.Radius(11), s.Gap(10),
+						wide, s.Height(60), s.PaddingX(8), s.Radius(8), s.Gap(10),
 						middle, s.Justify(s.Start),
-						s.Hover(s.Background(p.Layer), s.Translate(0, -1)),
+						s.Hover(s.Background(hoverBg)),
 					).Children(func() {
-						ui.Box().Style(
-							s.Size(22), s.Radius(7), middle, s.Justify(s.Center),
+						ui.Row().Style(
+							s.Size(22), s.Radius(6), middle, s.Justify(s.Center),
 							s.Background(rankBg), s.NoShrink(true),
 						).Children(func() {
-							txt(fmt.Sprintf("%02d", i+1), 11, rankCol).Style(s.Font(design.Roman), s.FontWeight(s.Semibold))
+							txt(fmt.Sprintf("%02d", i+1), 11, rankCol).Style(s.Font(design.Roman), s.FontWeight(rankW))
 						})
-						v.magCover(m, 32, 46, 4, false, nil)
-						ui.Column().Style(grow, s.Gap(2)).Children(func() {
+						v.magCover(m, 31, 45, 3.5, false, nil)
+						ui.Column().Style(grow, s.MinWidth(0), s.Gap(2)).Children(func() {
 							txt(m.Title, 13, p.Ink).Style(wide, s.Font(design.Serif), s.FontWeight(s.Semibold))
-							txt(m.Author+" · "+m.Category, 11, p.Muted).Style(wide)
+							txt(m.Author+" · "+m.Category, 10.5, p.Muted).Style(wide)
 						})
 						ui.Column().Style(s.Align(s.End), s.Gap(2), s.NoShrink(true)).Children(func() {
-							txt(m.Score, 11.5, p.Ink).Style(s.FontWeight(s.Semibold))
+							txt(m.Score, 11.5, p.Ink).Style(s.Font(design.Roman), s.FontWeight(s.Semibold))
 							txt(m.Format, 10, p.Subtle).Style(s.Font(design.Roman))
 						})
 					})
@@ -1766,7 +2454,11 @@ func (v *View) homeRankingRail(ranked []magBook, scrollable bool) {
 		}
 
 		if scrollable {
-			ui.ScrollView().Style(wide, grow, s.MinHeight(0)).Children(renderRows)
+			if len(ranked) == 0 {
+				renderRows()
+			} else {
+				ui.ScrollView().Style(wide, grow, s.MinHeight(0)).Children(renderRows)
+			}
 		} else {
 			renderRows()
 		}
@@ -1774,61 +2466,13 @@ func (v *View) homeRankingRail(ranked []magBook, scrollable bool) {
 }
 
 func (v *View) bookCardGrid(books []model.Book, availW float32) {
-	p := v.pal
-	cols := max(2, int((availW+16)/182))
-	gutter := float32(16)
+	cols := max(2, int((availW+24)/190))
+	gutter := float32(24)
 	cardW := (availW - float32(cols-1)*gutter) / float32(cols)
-	coverW := min(float32(114), cardW-36)
 
-	ui.Row().Style(wide, s.Gap(gutter-.1), s.Wrap(true)).Children(func() {
+	ui.Row().Style(wide, s.Gap(gutter-.1), s.Wrap(true), s.Align(s.Start)).Children(func() {
 		for _, b := range books {
-			book := b
-			prog := percent(book)
-			ui.Column().Style(
-				s.Width(cardW), s.Radius(14), s.Overflow(s.Clip),
-				s.Background(p.Layer), s.BorderWidth(1), s.BorderColor(p.Line),
-				s.Hover(s.BorderColor(p.LineStrong), s.Translate(0, -2)),
-			).Children(func() {
-				ui.Column().Style(
-					wide, s.Height(186), middle, s.Justify(s.Center),
-				).Draw(func(pa *ui.Painter, r ui.Rect) {
-					alpha := float32(.15)
-					if !p.Dark {
-						alpha = .08
-					}
-					pa.FillGradient(r, ui.LinearGradient{
-						From:  design.Ambient(book).Alpha(alpha),
-						To:    p.Layer,
-						Angle: 180,
-					}, 0)
-				}).OnClick(func() { v.Open(book, nil) }).Children(func() {
-					v.cover(book, coverW, func() { v.Open(book, nil) })
-				})
-
-				ui.Column().Style(wide, s.Padding(10, 12, 12, 12), s.Gap(3)).OnClick(func() {
-					v.detail = &book
-					v.changed()
-				}).Children(func() {
-					txt(book.Title, 13.5, p.Ink).Style(wide, s.FontWeight(s.Semibold))
-					txt(by(book), 11.5, p.Muted).Style(wide)
-					gap(3)
-					ui.Row().Style(wide, middle, s.Gap(8)).Children(func() {
-						ui.Box().Style(grow, s.Height(3)).Draw(func(pa *ui.Painter, r ui.Rect) {
-							pa.Fill(r, p.Ink.Alpha(.10), 2)
-							if prog > 0 {
-								r.W *= float32(min(100, prog) / 100)
-								r.W = max(5, r.W)
-								pa.Fill(r, p.Accent, 2)
-							}
-						})
-						label := "未读"
-						if book.Progress != nil {
-							label = fmt.Sprintf("%.0f%%", prog)
-						}
-						txt(label, 10.5, p.Subtle)
-					})
-				})
-			})
+			v.shelfBookCard(b, cardW)
 		}
 	})
 }

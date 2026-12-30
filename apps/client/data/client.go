@@ -24,6 +24,7 @@ import (
 	"github.com/heartleo/zlib/core/knowledge"
 	"github.com/heartleo/zlib/core/library"
 	"github.com/heartleo/zlib/core/model"
+	"github.com/heartleo/zlib/core/plugin"
 	"github.com/heartleo/zlib/core/purify"
 	"github.com/heartleo/zlib/core/service"
 	"github.com/heartleo/zlib/core/source"
@@ -286,6 +287,21 @@ func (c *Client) SetPluginEnabled(ctx context.Context, id string, enabled bool) 
 	return
 }
 
+func (c *Client) InstallPlugin(ctx context.Context, req plugin.InstallRequest) (v model.InstalledPlugin, err error) {
+	if c.Local != nil {
+		return c.Local.InstallPlugin(ctx, req)
+	}
+	err = c.call(ctx, "POST", "plugins/install", req, &v)
+	return
+}
+
+func (c *Client) UninstallPlugin(ctx context.Context, id string) error {
+	if c.Local != nil {
+		return c.Local.UninstallPlugin(id)
+	}
+	return c.call(ctx, "DELETE", "plugins/"+url.PathEscape(id), nil, nil)
+}
+
 func (c *Client) SetPluginShowOnHome(ctx context.Context, id string, show bool) (v model.InstalledPlugin, err error) {
 	if c.Local != nil {
 		return c.Local.SetPluginShowOnHome(id, show)
@@ -347,6 +363,48 @@ func (c *Client) CallPlugin(ctx context.Context, id, method string, args ...any)
 	}
 	err = c.call(ctx, "POST", "plugins/"+url.PathEscape(id)+"/call/"+url.PathEscape(method), map[string]any{"args": args}, &v)
 	return
+}
+
+func (c *Client) PluginAuthStatus(ctx context.Context, id string) (v model.PluginAuthStatus, err error) {
+	if c.Local != nil {
+		return c.Local.PluginAuthStatus(ctx, id)
+	}
+	err = c.call(ctx, "GET", "plugins/"+url.PathEscape(id)+"/auth/status", nil, &v)
+	return
+}
+
+func (c *Client) PluginAuthStep(ctx context.Context, id, stepID string, input map[string]any) (v model.PluginAuthStep, err error) {
+	if c.Local != nil {
+		return c.Local.PluginAuthStep(ctx, id, stepID, input)
+	}
+	if input == nil {
+		input = map[string]any{}
+	}
+	err = c.call(ctx, "POST", "plugins/"+url.PathEscape(id)+"/auth/step", map[string]any{"step_id": stepID, "input": input}, &v)
+	return
+}
+
+func (c *Client) PluginAuthPoll(ctx context.Context, id, pollToken string) (v model.PluginAuthStep, err error) {
+	if c.Local != nil {
+		return c.Local.PluginAuthPoll(ctx, id, pollToken)
+	}
+	err = c.call(ctx, "POST", "plugins/"+url.PathEscape(id)+"/auth/poll", map[string]string{"poll_token": pollToken}, &v)
+	return
+}
+
+func (c *Client) PluginAuthLogout(ctx context.Context, id string) (v model.PluginAuthStatus, err error) {
+	if c.Local != nil {
+		return c.Local.PluginAuthLogout(ctx, id)
+	}
+	err = c.call(ctx, "POST", "plugins/"+url.PathEscape(id)+"/auth/logout", nil, &v)
+	return
+}
+
+func (c *Client) PluginStartOAuth(ctx context.Context, id string, step model.PluginAuthStep, openBrowser func(string) error) (model.PluginAuthStep, error) {
+	if c.Local != nil {
+		return c.Local.PluginStartOAuth(ctx, id, step, openBrowser)
+	}
+	return model.PluginAuthStep{}, errors.New("system-browser loopback OAuth requires local desktop mode")
 }
 
 func (c *Client) DiscoverPlugin(ctx context.Context, id, category string, page int) (v []model.SourceBook, err error) {
