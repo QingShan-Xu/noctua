@@ -32,6 +32,15 @@ func newClient(opts Options) (*http.Client, error) {
 	}
 	policy := &source.SafeHTTPClient{AllowLoopbackForTests: opts.AllowLoopbackForTests}
 	resolve := func(ctx context.Context, host string) ([]netip.Addr, error) {
+		if os.Getenv("NOCTUA_OFFLINE") == "1" {
+			if !opts.AllowLoopbackForTests {
+				return nil, errors.New("offline mode")
+			}
+			lower := strings.ToLower(strings.TrimSpace(host))
+			if lower != "localhost" && lower != "127.0.0.1" && lower != "::1" {
+				return nil, errors.New("offline mode")
+			}
+		}
 		ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 		if err != nil || len(ips) == 0 {
 			return nil, source.ErrUnsafeURL

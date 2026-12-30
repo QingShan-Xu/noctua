@@ -1,0 +1,18 @@
+{
+  "id": "noctua.weread-charts",
+  "name": "微信读书榜单",
+  "version": "1.0.0",
+  "description": "免登录端侧实时同步微信读书飙升榜、总榜、新书榜、神作榜与分类书目，附本地缓存与权重融合支持。",
+  "author": "Noctua",
+  "license": "MIT",
+  "capabilities": [
+    "content_source"
+  ],
+  "icon": "book-open",
+  "entrypoint": "main.js",
+  "permissions": [
+    "network:https",
+    "storage:plugin"
+  ],
+  "sha256": "ae43019057fe7a1032ad596ccd0ccb22e440881db69f86149acd1dea3c1254ac"
+}

@@ -22,9 +22,9 @@ Noctua 通过一套混合多源架构统一管理异构书源，涵盖沙箱 Jav
 - **`SourceConfig.ShowOnHome()` / `SetShowOnHome(bool)`**：在 `config_json` 中读写 `"show_on_home"` 字段并无损保留其余配置键；字段缺失或为空时默认返回 `true`。
 - **`InstalledPlugin.ShowOnHome`**：以可选指针 `*bool`（`show_on_home`）持久化在各插件的 `state.json` 中，缺省时默认为 `true`。
 
-## 榜单扩展协议（`core/source/provider.go`）
+## 榜单扩展协议与加权融合模式（`core/source/provider.go`、`core/source/chart_fusion.go`）
 
-`core/source` 新增可选接口 `ChartProvider`（完整插件运行时、权限与导出规范见 [插件体系架构](plugin-architecture.md)）：
+`core/source` 定义可选接口 `ChartProvider`（完整插件运行时、权限与导出规范见 [插件体系架构](plugin-architecture.md)）：
 
 ```go
 type ChartProvider interface {
@@ -33,7 +33,25 @@ type ChartProvider interface {
 }
 ```
 
-沙箱插件适配器（`core/plugin/provider.go`）实现了 `source.ChartProvider`，并对未导出 `charts()` / `chart()` 的旧插件自动从 `categories(kind="chart")` 与 `discover()` 回退；内置 Z-Library 插件（`plugins/noctua/zlibrary/main.js`）完整实现了 `热门`、`推荐`、`新书`、`口碑` 四个榜单及分类映射。
+### 目录发现源与下载线路分离
+
+- **内置免登录榜单插件**：仓库在 `plugins/noctua/` 下内嵌 4 个纯榜单发现插件——微信读书榜单（`noctua.weread-charts`，默认权重 `1.0`）、豆瓣读书榜单（`noctua.douban-charts`，默认权重 `0.95`）、Apple Books 榜单（`noctua.apple-books-charts`，默认权重 `0.65`）与 Open Library 榜单（`noctua.openlibrary-charts`，默认权重 `0.60`）。这些插件仅导出 `charts` / `categories` / `chart` / `discover` / `getDetail`，在端侧实时抓取并写入插件私有 `/data/cache.json`（6 小时新鲜缓存 + 24 小时过期降级 + 限流退避），**不导出 `search` 与 `download`**。
+- **搜索与下载只走真实线路**：`HomeSourceInfo` 携带 `can_search`、`can_download`、`chart_only` 与 `chart_weight`。`⌘K` 搜索与线路解析自动跳过 `chart_only` 发现插件，仅向已启用的可搜索书源线路（如 Z-Library、OPDS、Legado 规则源）并发检索。
+- **一书多线按需解析（`ResolveBookRoutes`）**：点开首页或排行榜中的任意发现书籍时，宿主拿着书名、作者与 ISBN 并发检查本地书库与全部已启用的可搜索线路插件，按精确 ISBN 或清洗后的书名/作者匹配可用下载线路，并向未登录线路（如未登录的 Z-Library）返回 `auth_needed` 提示。
+
+### 加权融合算法（Weighted RRF + 多榜共振）
+
+`FuseCharts` 与 `Manager.ChartFused` 将多个榜单源的排名合并为 Noctua 统一的「综合排行榜」（`热门` / `推荐` / `新书` / `口碑`）：
+
+1. **跨榜归一匹配**：同时按 ISBN-13 与清洗后的「书名｜作者」（剥离 `[中]`/`（美）` 国籍前缀、`著`/`编著` 后缀及 `（全三册）`/`（精装）` 版本括号）建立双索引，使一方有 ISBN、一方无 ISBN 的榜单条目也能准确归并。
+2. **加权倒数排名融合（RRF）与多榜共振加成**：
+   - `RankScore(B) = sum(weight_s / (12 + rank_{s,B}))`
+   - `Consensus(B) = 1 + 0.25 * (count(sources) - 1)`
+   - `FusionScore(B) = RankScore(B) * Consensus(B) + qualityTieBreak(B)`
+3. **字段级补齐与来源归因**：保留信息最完整的条目为 `Primary`，同时用其余命中榜单补齐缺失的封面、简介、ISBN、星级评分与标签；在 `MergedBook.ChartSources` 中记录每个上榜来源的排名与权重。
+4. **零迁移权重配置**：插件权重持久化在 `state.json` 的 `chart_weight`（范围 `0.1`～`3.0`），自定义书源持久化在 `sources.config_json` 的 `chart_weight`，可在设置页一键调整并实时重排综合榜。
+
+沙箱插件适配器（`core/plugin/provider.go`）实现了 `source.ChartProvider`，并对未导出 `charts()` / `chart()` 的旧插件自动从 `categories(kind="chart")` 与 `discover()` 回退；内置 Z-Library 插件（`plugins/noctua/zlibrary/main.js`）完整实现了 `热门`、`推荐`、`新书`、`口碑` 四个榜单、全站搜索与下载线路。
 
 ## 跨源去重与并发聚合引擎（`core/source/aggregate.go`）
 
@@ -62,10 +80,12 @@ type ChartProvider interface {
 | --- | --- | --- | --- |
 | 查询首页可用书源 | 所有已启用的 `content_source` 插件与 OPDS/RSS/规则源，按 `Priority` 降序、`Name` 升序排列；`Charts` 与 `Categories` 使用 `2s` 单源超时拉取 | `App.ListHomeSources(ctx)` | `GET /api/v1/sources/home` |
 | 拉取单源排行榜 | 单个启用源（支持 `ChartProvider`，不支持时自动回退至 `Discover`） | `App.DiscoverSourceChart(ctx, sourceID, chartID, category, page)` | `GET /api/v1/sources/{id}/chart` |
-| 拉取首页聚合发现流 | 仅查询 `ShowOnHome == true` 的启用源 | `App.DiscoverHomeAggregated(ctx, category, page)` | `GET /api/v1/sources/discover` |
-| 全局跨源搜索 | **全部**启用源（不受 `ShowOnHome` 关闭影响） | `App.SearchAllSources(ctx, query, page)` | `GET /api/v1/sources/search` |
-| 切换插件首页展示 | 持久化 `show_on_home` 至插件 `state.json` | `App.SetPluginShowOnHome(id, show)` | `PATCH /api/v1/plugins/{id}` |
-| 切换书源首页展示 | 持久化 `show_on_home` 至 `sources.config_json` | `App.SetSourceShowOnHome(id, show)` | `PATCH /api/v1/sources/{id}` |
+| 拉取加权综合排行榜 | 所有 `ShowOnHome == true` 的启用源按权重与多榜共振融合 | `App.DiscoverUnifiedChart(ctx, chartID, category, page)` | `GET /api/v1/sources/chart` |
+| 解析单书可用线路 | 本地书库 + 全部可搜索线路并发匹配，返回线路列表与需登录提示 | `App.ResolveBookRoutes(ctx, title, author, isbn)` | `GET /api/v1/sources/routes` |
+| 拉取首页聚合发现流 | 仅查询 `ShowOnHome == true` 的启用源并按权重融合 | `App.DiscoverHomeAggregated(ctx, category, page)` | `GET /api/v1/sources/discover` |
+| 全局跨源搜索 | **全部**可搜索启用源（跳过 `chart_only` 发现源，不受 `ShowOnHome` 关闭影响） | `App.SearchAllSources(ctx, query, page)` | `GET /api/v1/sources/search` |
+| 切换插件首页展示 / 权重 | 持久化 `show_on_home` / `chart_weight` 至插件 `state.json` | `App.SetPluginShowOnHome` / `App.SetPluginChartWeight` | `PATCH /api/v1/plugins/{id}` |
+| 切换书源首页展示 / 权重 | 持久化 `show_on_home` / `chart_weight` 至 `sources.config_json` | `App.SetSourceShowOnHome` / `App.SetSourceChartWeight` | `PATCH /api/v1/sources/{id}` |
 
 `apps/client/data.Client` 对上述 6 项能力均提供了同名方法，在本地嵌入桌面模式下直接调用 `c.Local`，在远程服务端模式下透明转发至对应 HTTP 接口。
 
@@ -75,7 +95,7 @@ type ChartProvider interface {
 - **多源模式（≥ 2 个首页可见启用源）**：
   - **分类弹窗**：在「出版图书」「网络小说」标准分组下方展示「按书源浏览」区及选中书源的原生分类；
   - **主阅读流**：顶部焦点与推荐采用跨源去重结果，下方增加分源横向书架带（Swimlanes），单源未登录或异常仅在对应行内轻提示；
-  - **右侧排行榜**：自动出现轻量书源切换控件，按当前选中的书源动态渲染其声明的榜单 Tab，不做跨源硬排；
-  - **书籍详情抽屉**：同一本书来自多个书源时展示「可用书源 (N)」列表，支持逐源选择格式并下载；
-  - **全局搜索（`⌘K`）**：默认并发检索本地书库与所有启用书源并按书去重合并；
-  - **书源设置**：在「设置 → 书源与净化」中为每个插件和书源提供独立的「首页展示」开关。
+  - **右侧排行榜**：默认进入「综合排行榜」权重融合模式（`热门` / `推荐` / `新书` / `口碑`），多榜命中条目显示「N 榜融合」标识，并支持一键切入任意单一书源查看原生榜；
+  - **书籍详情抽屉**：展示「上榜来源 · 权重融合」排名标签，并自动并发匹配本地书库与所有已启用下载线路，按线路呈现格式、体积与一键下载/登录引导；
+  - **全局搜索（`⌘K`）**：并发检索本地书库与全部可搜索书源线路（自动跳过纯榜单发现源）并按书去重合并；
+  - **书源设置**：在「设置 → 书源与净化」中区分「排行榜发现」与「书源线路」，并为每个插件和书源提供独立的「权重」与「首页展示」开关。

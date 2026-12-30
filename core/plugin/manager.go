@@ -54,10 +54,30 @@ type installed struct {
 }
 
 type state struct {
-	Enabled     bool   `json:"enabled"`
-	ShowOnHome  *bool  `json:"show_on_home,omitempty"`
-	InstalledAt int64  `json:"installed_at"`
-	SHA256      string `json:"sha256"`
+	Enabled     bool     `json:"enabled"`
+	ShowOnHome  *bool    `json:"show_on_home,omitempty"`
+	ChartWeight *float64 `json:"chart_weight,omitempty"`
+	InstalledAt int64    `json:"installed_at"`
+	SHA256      string   `json:"sha256"`
+}
+
+// DefaultChartWeight returns the built-in fusion weight for official plugins,
+// defaulting to 1.0 for third-party plugins.
+func DefaultChartWeight(pluginID string) float64 {
+	switch pluginID {
+	case "noctua.weread-charts":
+		return 1.0
+	case "noctua.douban-charts":
+		return 0.95
+	case "noctua.zlibrary":
+		return 0.85
+	case "noctua.apple-books-charts":
+		return 0.65
+	case "noctua.openlibrary-charts":
+		return 0.60
+	default:
+		return 1.0
+	}
 }
 
 func NewManager(dataDir string, opts Options) (*Manager, error) {
@@ -139,14 +159,19 @@ func prepare(base string, st state) (*installed, error) {
 	if st.ShowOnHome != nil {
 		showOnHome = *st.ShowOnHome
 	}
+	chartWeight := DefaultChartWeight(manifest.ID)
+	if st.ChartWeight != nil {
+		chartWeight = model.ClampChartWeight(*st.ChartWeight)
+	}
 	methods := code.module.Exports()
 	supportsAuth := slices.Contains(methods, "authStep") || slices.Contains(methods, "authStatus")
-	info := model.InstalledPlugin{Manifest: manifest, Enabled: st.Enabled, ShowOnHome: showOnHome, SupportsAuth: supportsAuth, InstalledAt: st.InstalledAt, Methods: methods}
+	info := model.InstalledPlugin{Manifest: manifest, Enabled: st.Enabled, ShowOnHome: showOnHome, ChartWeight: chartWeight, SupportsAuth: supportsAuth, InstalledAt: st.InstalledAt, Methods: methods}
 	return &installed{info: info, code: code, dataDir: data, digest: digest, busy: make(chan struct{}, 1)}, nil
 }
 
-func (p *installed) save(enabled, showOnHome bool) error {
-	b, err := json.Marshal(state{Enabled: enabled, ShowOnHome: &showOnHome, InstalledAt: p.info.InstalledAt, SHA256: p.digest})
+func (p *installed) save(enabled, showOnHome bool, chartWeight float64) error {
+	w := model.ClampChartWeight(chartWeight)
+	b, err := json.Marshal(state{Enabled: enabled, ShowOnHome: &showOnHome, ChartWeight: &w, InstalledAt: p.info.InstalledAt, SHA256: p.digest})
 	if err != nil {
 		return err
 	}
@@ -332,7 +357,7 @@ func (m *Manager) Install(ctx context.Context, req InstallRequest) (model.Instal
 	if req.SHA256 == "" && p.info.Manifest.SHA256 == "" {
 		return zero, errors.New("missing plugin SHA-256")
 	}
-	if err = p.save(true, true); err != nil {
+	if err = p.save(true, true, p.info.ChartWeight); err != nil {
 		return zero, err
 	}
 	id := p.info.Manifest.ID
@@ -454,8 +479,9 @@ func (m *Manager) SetEnabled(id string, enabled bool) (model.InstalledPlugin, er
 	defer release()
 	m.mu.RLock()
 	showOnHome := p.info.ShowOnHome
+	chartWeight := p.info.ChartWeight
 	m.mu.RUnlock()
-	if err = p.save(enabled, showOnHome); err != nil {
+	if err = p.save(enabled, showOnHome, chartWeight); err != nil {
 		return model.InstalledPlugin{}, err
 	}
 	m.mu.Lock()
@@ -472,13 +498,34 @@ func (m *Manager) SetShowOnHome(id string, show bool) (model.InstalledPlugin, er
 	defer release()
 	m.mu.RLock()
 	enabled := p.info.Enabled
+	chartWeight := p.info.ChartWeight
 	m.mu.RUnlock()
-	if err = p.save(enabled, show); err != nil {
+	if err = p.save(enabled, show, chartWeight); err != nil {
 		return model.InstalledPlugin{}, err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p.info.ShowOnHome = show
+	return p.snapshot(), nil
+}
+
+func (m *Manager) SetChartWeight(id string, weight float64) (model.InstalledPlugin, error) {
+	p, release, err := m.acquire(context.Background(), id)
+	if err != nil {
+		return model.InstalledPlugin{}, err
+	}
+	defer release()
+	w := model.ClampChartWeight(weight)
+	m.mu.RLock()
+	enabled := p.info.Enabled
+	showOnHome := p.info.ShowOnHome
+	m.mu.RUnlock()
+	if err = p.save(enabled, showOnHome, w); err != nil {
+		return model.InstalledPlugin{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p.info.ChartWeight = w
 	return p.snapshot(), nil
 }
 

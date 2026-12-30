@@ -310,11 +310,27 @@ func (c *Client) SetPluginShowOnHome(ctx context.Context, id string, show bool) 
 	return
 }
 
+func (c *Client) SetPluginChartWeight(ctx context.Context, id string, weight float64) (v model.InstalledPlugin, err error) {
+	if c.Local != nil {
+		return c.Local.SetPluginChartWeight(id, weight)
+	}
+	err = c.call(ctx, "PATCH", "plugins/"+url.PathEscape(id), map[string]float64{"chart_weight": weight}, &v)
+	return
+}
+
 func (c *Client) SetSourceShowOnHome(ctx context.Context, id string, show bool) (v model.SourceConfig, err error) {
 	if c.Local != nil {
 		return c.Local.SetSourceShowOnHome(id, show)
 	}
 	err = c.call(ctx, "PATCH", "sources/"+url.PathEscape(id), map[string]bool{"show_on_home": show}, &v)
+	return
+}
+
+func (c *Client) SetSourceChartWeight(ctx context.Context, id string, weight float64) (v model.SourceConfig, err error) {
+	if c.Local != nil {
+		return c.Local.SetSourceChartWeight(id, weight)
+	}
+	err = c.call(ctx, "PATCH", "sources/"+url.PathEscape(id), map[string]float64{"chart_weight": weight}, &v)
 	return
 }
 
@@ -341,6 +357,26 @@ func (c *Client) DiscoverHomeAggregated(ctx context.Context, category string, pa
 		return c.Local.DiscoverHomeAggregated(ctx, category, max(1, page))
 	}
 	path := fmt.Sprintf("sources/discover?category=%s&page=%d", url.QueryEscape(category), max(1, page))
+	err = c.call(ctx, "GET", path, nil, &v)
+	return
+}
+
+func (c *Client) DiscoverUnifiedChart(ctx context.Context, chartID, category string, page int) (v source.AggregateResult, err error) {
+	if c.Local != nil {
+		return c.Local.DiscoverUnifiedChart(ctx, chartID, category, max(1, page))
+	}
+	path := fmt.Sprintf("sources/chart?chart=%s&category=%s&page=%d",
+		url.QueryEscape(chartID), url.QueryEscape(category), max(1, page))
+	err = c.call(ctx, "GET", path, nil, &v)
+	return
+}
+
+func (c *Client) ResolveBookRoutes(ctx context.Context, title, author, isbn string) (v model.BookRoutesResult, err error) {
+	if c.Local != nil {
+		return c.Local.ResolveBookRoutes(ctx, title, author, isbn)
+	}
+	path := fmt.Sprintf("sources/routes?title=%s&author=%s&isbn=%s",
+		url.QueryEscape(title), url.QueryEscape(author), url.QueryEscape(isbn))
 	err = c.call(ctx, "GET", path, nil, &v)
 	return
 }

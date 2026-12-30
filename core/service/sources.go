@@ -88,6 +88,21 @@ func (a *App) SetSourceShowOnHome(id string, show bool) (model.SourceConfig, err
 	return *cfg, nil
 }
 
+func (a *App) SetSourceChartWeight(id string, weight float64) (model.SourceConfig, error) {
+	a.sourceMu.Lock()
+	defer a.sourceMu.Unlock()
+	cfg, err := a.Store.GetSource(id)
+	if err != nil {
+		return model.SourceConfig{}, err
+	}
+	cfg.SetChartWeight(weight)
+	if err := a.Store.SaveSource(cfg); err != nil {
+		return model.SourceConfig{}, err
+	}
+	a.events.emit(Event{Type: "source:updated", ID: id})
+	return *cfg, nil
+}
+
 func (a *App) homeSourceDescriptors() []model.HomeSourceInfo {
 	var items []model.HomeSourceInfo
 	if a.Plugins != nil {
@@ -98,13 +113,19 @@ func (a *App) homeSourceDescriptors() []model.HomeSourceInfo {
 			if _, ok := a.Sources.EnabledProvider(p.Manifest.ID); !ok {
 				continue
 			}
+			canSearch := slices.Contains(p.Methods, "search")
+			canDownload := slices.Contains(p.Methods, "download") || slices.Contains(p.Methods, "getTOC")
 			items = append(items, model.HomeSourceInfo{
-				ID:         p.Manifest.ID,
-				Name:       p.Manifest.Name,
-				Kind:       model.SourceKindPlugin,
-				Enabled:    true,
-				ShowOnHome: p.ShowOnHome,
-				Priority:   0,
+				ID:          p.Manifest.ID,
+				Name:        p.Manifest.Name,
+				Kind:        model.SourceKindPlugin,
+				Enabled:     true,
+				ShowOnHome:  p.ShowOnHome,
+				Priority:    0,
+				ChartWeight: model.ClampChartWeight(p.ChartWeight),
+				CanSearch:   canSearch,
+				CanDownload: canDownload,
+				ChartOnly:   !canSearch && !canDownload,
 			})
 		}
 	}
@@ -116,13 +137,19 @@ func (a *App) homeSourceDescriptors() []model.HomeSourceInfo {
 			if _, ok := a.Sources.EnabledProvider(cfg.ID); !ok {
 				continue
 			}
+			canSearch := cfg.Kind == model.SourceKindOPDS || cfg.Kind == model.SourceKindRule
+			canDownload := cfg.Kind == model.SourceKindOPDS || cfg.Kind == model.SourceKindRule
 			items = append(items, model.HomeSourceInfo{
-				ID:         cfg.ID,
-				Name:       cfg.Name,
-				Kind:       cfg.Kind,
-				Enabled:    true,
-				ShowOnHome: cfg.ShowOnHome(),
-				Priority:   cfg.Priority,
+				ID:          cfg.ID,
+				Name:        cfg.Name,
+				Kind:        cfg.Kind,
+				Enabled:     true,
+				ShowOnHome:  cfg.ShowOnHome(),
+				Priority:    cfg.Priority,
+				ChartWeight: cfg.ChartWeight(),
+				CanSearch:   canSearch,
+				CanDownload: canDownload,
+				ChartOnly:   !canSearch && !canDownload,
 			})
 		}
 	}
@@ -215,7 +242,8 @@ func (a *App) DiscoverSourceChart(ctx context.Context, sourceID, chartID, catego
 	return p.Discover(ctx, "", page)
 }
 
-// DiscoverHomeAggregated queries only enabled sources whose ShowOnHome flag is true.
+// DiscoverHomeAggregated queries only enabled sources whose ShowOnHome flag is true,
+// ranking the deduplicated catalog via weighted chart fusion.
 func (a *App) DiscoverHomeAggregated(ctx context.Context, category string, page int) (source.AggregateResult, error) {
 	page = max(1, page)
 	if err := ctx.Err(); err != nil {
@@ -228,13 +256,178 @@ func (a *App) DiscoverHomeAggregated(ctx context.Context, category string, page 
 	}
 	items := a.homeSourceDescriptors()
 	visibleIDs := make([]string, 0, len(items))
+	weights := make(map[string]float64, len(items))
 	for _, item := range items {
 		if item.ShowOnHome {
 			visibleIDs = append(visibleIDs, item.ID)
+			weights[item.ID] = model.ClampChartWeight(item.ChartWeight)
 		}
 	}
-	res := a.Sources.DiscoverAggregated(ctx, visibleIDs, category, page, source.DefaultPerSourceTimeout)
+	res := a.Sources.DiscoverAggregatedWeighted(ctx, visibleIDs, weights, category, page, source.DefaultPerSourceTimeout)
 	return res, ctx.Err()
+}
+
+// DiscoverUnifiedChart concurrently queries all enabled, home-visible sources
+// for the requested chart and category and merges them into one weighted
+// leaderboard using Reciprocal Rank Fusion + cross-chart consensus boost.
+func (a *App) DiscoverUnifiedChart(ctx context.Context, chartID, category string, page int) (source.AggregateResult, error) {
+	page = max(1, page)
+	if err := ctx.Err(); err != nil {
+		return source.AggregateResult{
+			Category:  category,
+			Page:      page,
+			Merged:    []model.MergedBook{},
+			Swimlanes: []source.SourceSwimlane{},
+		}, err
+	}
+	items := a.homeSourceDescriptors()
+	visibleIDs := make([]string, 0, len(items))
+	weights := make(map[string]float64, len(items))
+	for _, item := range items {
+		if item.ShowOnHome {
+			visibleIDs = append(visibleIDs, item.ID)
+			weights[item.ID] = model.ClampChartWeight(item.ChartWeight)
+		}
+	}
+	res := a.Sources.ChartFused(ctx, visibleIDs, weights, chartID, category, page, source.DefaultPerSourceTimeout)
+	return res, ctx.Err()
+}
+
+// ResolveBookRoutes checks the local library and concurrently queries all
+// enabled searchable acquisition sources for downloadable/readable routes
+// matching the requested book. Pure chart-only plugins are skipped.
+func (a *App) ResolveBookRoutes(ctx context.Context, title, author, isbn string) (model.BookRoutesResult, error) {
+	title = strings.TrimSpace(title)
+	author = strings.TrimSpace(author)
+	isbn = strings.TrimSpace(isbn)
+	out := model.BookRoutesResult{
+		Title:  title,
+		Author: author,
+		ISBN:   isbn,
+		Routes: []model.SourceBook{},
+	}
+	if err := ctx.Err(); err != nil {
+		return out, err
+	}
+	if title == "" && isbn == "" {
+		return out, nil
+	}
+
+	// 1. Match local library first.
+	if a.Store != nil {
+		if localBooks, err := a.Store.ListBooks(library.BookFilter{Limit: 500}); err == nil {
+			for i := range localBooks {
+				lb := localBooks[i]
+				cand := model.SourceBook{Title: lb.Title, Authors: lb.Authors, ISBN: lb.ISBN}
+				if source.MatchesTargetBook(cand, title, author, isbn) {
+					bookCopy := lb
+					out.Local = &bookCopy
+					break
+				}
+			}
+		}
+	}
+
+	// 2. Query all enabled searchable sources concurrently (Strategy A: skip chart-only plugins).
+	descriptors := a.homeSourceDescriptors()
+	var searchable []model.HomeSourceInfo
+	for _, d := range descriptors {
+		if d.CanSearch {
+			searchable = append(searchable, d)
+		}
+	}
+	out.SearchableCount = len(searchable)
+	if len(searchable) == 0 {
+		return out, nil
+	}
+
+	query := title
+	if query == "" {
+		query = isbn
+	}
+	type routeRes struct {
+		source model.HomeSourceInfo
+		books  []model.SourceBook
+		hint   *model.RouteSourceHint
+	}
+	results := make([]routeRes, len(searchable))
+	var wg sync.WaitGroup
+	for i, desc := range searchable {
+		prov, ok := a.Sources.EnabledProvider(desc.ID)
+		if !ok {
+			continue
+		}
+		wg.Go(func() {
+			sctx, cancel := context.WithTimeout(ctx, source.DefaultPerSourceTimeout)
+			defer cancel()
+			books, err := prov.Search(sctx, query, 1)
+			if err != nil {
+				if errors.Is(err, source.ErrNoSearch) {
+					return
+				}
+				var ae interface{ AuthRequired() bool }
+				if errors.As(err, &ae) && ae.AuthRequired() {
+					results[i] = routeRes{
+						source: desc,
+						hint:   &model.RouteSourceHint{SourceID: desc.ID, SourceName: desc.Name, NeedsAuth: true, Error: err.Error()},
+					}
+					return
+				}
+				results[i] = routeRes{
+					source: desc,
+					hint:   &model.RouteSourceHint{SourceID: desc.ID, SourceName: desc.Name, Error: err.Error()},
+				}
+				return
+			}
+			var matched []model.SourceBook
+			for _, b := range books {
+				if b.SourceID == "" {
+					b.SourceID = desc.ID
+				}
+				if b.SourceName == "" {
+					b.SourceName = desc.Name
+				}
+				if source.MatchesTargetBook(b, title, author, isbn) {
+					matched = append(matched, b)
+				}
+			}
+			// If title search missed and an ISBN is known, try one ISBN lookup fallback.
+			if len(matched) == 0 && isbn != "" && query != isbn && sctx.Err() == nil {
+				if isbnBooks, ierr := prov.Search(sctx, isbn, 1); ierr == nil {
+					for _, b := range isbnBooks {
+						if b.SourceID == "" {
+							b.SourceID = desc.ID
+						}
+						if b.SourceName == "" {
+							b.SourceName = desc.Name
+						}
+						if source.MatchesTargetBook(b, title, author, isbn) {
+							matched = append(matched, b)
+						}
+					}
+				}
+			}
+			results[i] = routeRes{source: desc, books: matched}
+		})
+	}
+	wg.Wait()
+
+	seen := make(map[string]bool)
+	for _, r := range results {
+		if r.hint != nil {
+			out.AuthNeeded = append(out.AuthNeeded, *r.hint)
+			continue
+		}
+		for _, b := range r.books {
+			key := b.SourceID + "\x00" + b.BookURL
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out.Routes = append(out.Routes, b)
+		}
+	}
+	return out, ctx.Err()
 }
 
 // SearchAllSources queries all enabled sources (regardless of ShowOnHome)

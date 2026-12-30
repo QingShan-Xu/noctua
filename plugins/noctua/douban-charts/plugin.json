@@ -1,0 +1,18 @@
+{
+  "id": "noctua.douban-charts",
+  "name": "豆瓣读书榜单",
+  "version": "1.0.0",
+  "description": "免登录端侧实时同步豆瓣畅销榜、虚构/非虚构热门、新书速递与豆瓣读书 Top 250，附本地缓存与退避保护。",
+  "author": "Noctua",
+  "license": "MIT",
+  "capabilities": [
+    "content_source"
+  ],
+  "icon": "sparkles",
+  "entrypoint": "main.js",
+  "permissions": [
+    "network:https",
+    "storage:plugin"
+  ],
+  "sha256": "7945748c4528ee8fb8d109029003650b75d1c5d8ea55e206e922ba9d2fb379f7"
+}

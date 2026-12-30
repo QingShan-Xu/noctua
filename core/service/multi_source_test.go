@@ -188,3 +188,111 @@ func TestMultiSourceHomeGovernanceChartAndSearch(t *testing.T) {
 		t.Fatalf("ShowOnHome flags did not persist across restart: %+v", after)
 	}
 }
+
+func TestWeightedUnifiedChartFusionAndRouteResolution(t *testing.T) {
+	cfg := service.Config{
+		DataDir:    t.TempDir(),
+		HTTPClient: &source.SafeHTTPClient{AllowLoopbackForTests: true},
+	}
+	app := openApp(t, cfg)
+
+	// Two chart-only discovery plugins (no search, no download).
+	chartA := writePluginFixture(t, "chart.weread", "微信榜", `
+		export function charts(){ return [{id:"popular",name:"热门"}] }
+		export function chart(chartId, category, page){
+			return [
+				{book_url:"wr:1",title:"独享热书",authors:["甲作者"]},
+				{book_url:"wr:2",title:"三体（全三册）",authors:["刘慈欣"],isbn:"9787536692930",cover_url:"https://covers.example/santi.jpg",description:"地球往事。"}
+			]
+		}
+		export function discover(category, page){ return chart("popular", category, page) }
+	`)
+	chartB := writePluginFixture(t, "chart.douban", "豆瓣榜", `
+		export function charts(){ return [{id:"popular",name:"热门"}] }
+		export function chart(chartId, category, page){
+			return [
+				{book_url:"db:1",title:"三体",authors:["[中] 刘慈欣"],latest_chapter:"9.4★"},
+				{book_url:"db:2",title:"豆瓣独家",authors:["乙作者"]}
+			]
+		}
+		export function discover(category, page){ return chart("popular", category, page) }
+	`)
+	// One acquisition route plugin (supports search + download).
+	routeOK := writePluginFixture(t, "route.library", "直连书源", `
+		export function discover(){ return [] }
+		export function search(query, page){
+			return [
+				{book_url:"r:santi",title:"三体",authors:["刘慈欣"],isbn:"9787536692930",format:"epub",word_count:"2.3 MB"},
+				{book_url:"r:other",title:"无关图书",authors:["路人"],format:"pdf"}
+			]
+		}
+		export function download(ref, destPath){ return {path: destPath, format: "epub"} }
+	`)
+	// One authenticated route plugin returning needsAuth.
+	routeAuth := writePluginFixture(t, "route.locked", "需登录线路", `
+		export function discover(){ return {needsAuth:true, message:"请先登录"} }
+		export function search(){ return {needsAuth:true, message:"请先登录"} }
+		export function download(){ return {needsAuth:true, message:"请先登录"} }
+	`)
+
+	for _, pkg := range []string{chartA, chartB, routeOK, routeAuth} {
+		_, err := app.InstallPlugin(t.Context(), plugin.InstallRequest{Path: pkg})
+		check(t, err)
+	}
+
+	// Verify CanSearch / CanDownload flags.
+	home := app.ListHomeSources(t.Context())
+	byID := make(map[string]model.HomeSourceInfo, len(home))
+	for _, s := range home {
+		byID[s.ID] = s
+	}
+	if byID["chart.weread"].CanSearch || byID["chart.weread"].CanDownload {
+		t.Fatalf("chart-only plugin must have CanSearch=false CanDownload=false: %+v", byID["chart.weread"])
+	}
+	if !byID["route.library"].CanSearch || !byID["route.library"].CanDownload {
+		t.Fatalf("route plugin must have CanSearch=true CanDownload=true: %+v", byID["route.library"])
+	}
+
+	// Unified weighted chart fuses 三体 to #1 via cross-chart consensus + merges metadata.
+	fused, err := app.DiscoverUnifiedChart(t.Context(), "popular", "", 1)
+	check(t, err)
+	if len(fused.Merged) != 3 {
+		t.Fatalf("expected 3 fused books, got %d: %+v", len(fused.Merged), fused.Merged)
+	}
+	if fused.Merged[0].Key != "9787536692930" || len(fused.Merged[0].ChartSources) != 2 || fused.Merged[0].Primary.LatestChapter != "9.4★" {
+		t.Fatalf("expected 三体 fused at #1 with 2 chart attributions + star rating, got %+v", fused.Merged[0])
+	}
+
+	// Changing weights reorders single-source books and persists across restart.
+	_, err = app.SetPluginChartWeight("chart.douban", 2.5)
+	check(t, err)
+	_, err = app.SetPluginChartWeight("chart.weread", 0.5)
+	check(t, err)
+	reweighted, err := app.DiscoverUnifiedChart(t.Context(), "popular", "", 1)
+	check(t, err)
+	if reweighted.Merged[1].Primary.Title != "豆瓣独家" {
+		t.Fatalf("expected 豆瓣独家 ahead of 独享热书 after raising Douban weight, got %+v", reweighted.Merged)
+	}
+
+	// ResolveBookRoutes matches only the target book on searchable routes + reports auth-needed routes.
+	routes, err := app.ResolveBookRoutes(t.Context(), "三体（全三册）", "刘慈欣", "9787536692930")
+	check(t, err)
+	if routes.SearchableCount != 2 {
+		t.Fatalf("expected 2 searchable route sources (chart-only skipped), got %d", routes.SearchableCount)
+	}
+	if len(routes.Routes) != 1 || routes.Routes[0].SourceID != "route.library" || routes.Routes[0].BookURL != "r:santi" {
+		t.Fatalf("unexpected matched routes: %+v", routes.Routes)
+	}
+	if len(routes.AuthNeeded) != 1 || routes.AuthNeeded[0].SourceID != "route.locked" || !routes.AuthNeeded[0].NeedsAuth {
+		t.Fatalf("expected auth hint for route.locked, got %+v", routes.AuthNeeded)
+	}
+
+	// Verify chart_weight persists across App restart.
+	check(t, app.Close())
+	reopened := openApp(t, cfg)
+	p, err := reopened.Plugins.Get("chart.douban")
+	check(t, err)
+	if p.ChartWeight != 2.5 {
+		t.Fatalf("expected persisted ChartWeight 2.5, got %v", p.ChartWeight)
+	}
+}

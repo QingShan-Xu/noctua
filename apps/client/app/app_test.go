@@ -434,7 +434,7 @@ func TestMultiSourceProgressiveDisclosureUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Local.Close()
-	if err := EnsureBundledPlugins(c.Local, dir); err != nil {
+	if err := EnsureBundledPlugin(c.Local, dir, "noctua.zlibrary"); err != nil {
 		t.Fatalf("install zlibrary fixture: %v", err)
 	}
 
@@ -578,6 +578,103 @@ func TestMultiSourceProgressiveDisclosureUI(t *testing.T) {
 	u.Type("银河")
 	waitFor(t, u, func() bool { return u.HasText("星海书阁 +1 源") })
 	u.Key(0, ui.KeyEscape)
+}
+
+func TestBundledChartsWeightedFusionAndRouteResolutionUI(t *testing.T) {
+	t.Setenv("NOCTUA_OFFLINE", "1")
+	dir := t.TempDir()
+	c, err := Connect(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Local.Close()
+
+	// EnsureBundledPlugins installs Z-Library + all 4 built-in public chart plugins.
+	if err := EnsureBundledPlugins(c.Local, dir); err != nil {
+		t.Fatalf("EnsureBundledPlugins: %v", err)
+	}
+	installed := c.Local.ListPlugins()
+	if len(installed) < 5 {
+		t.Fatalf("expected 5 bundled plugins installed, got %d", len(installed))
+	}
+
+	// Hide live-network bundled charts in this offline test and install 2 deterministic
+	// chart-only plugins + 1 searchable/downloadable route plugin to test the full UI flow.
+	for _, id := range []string{"noctua.weread-charts", "noctua.douban-charts", "noctua.apple-books-charts", "noctua.openlibrary-charts"} {
+		if _, err := c.Local.SetPluginShowOnHome(id, false); err != nil {
+			t.Fatalf("hide %s: %v", id, err)
+		}
+	}
+
+	chartA := writeTestPlugin(t, "chart.alpha", "甲榜单", `
+		export function charts(){ return [{id:"popular",name:"热门"},{id:"rating",name:"口碑"}] }
+		export function chart(chartId, category, page){
+			return [
+				{book_url:"ca:1",title:"甲独享书",authors:["作者甲"]},
+				{book_url:"ca:2",title:"三体（全三册）",authors:["刘慈欣"],isbn:"9787536692930",description:"地球往事三部曲。"}
+			]
+		}
+		export function discover(category, page){ return chart("popular", category, page) }
+	`)
+	chartB := writeTestPlugin(t, "chart.beta", "乙榜单", `
+		export function charts(){ return [{id:"popular",name:"热门"},{id:"rating",name:"口碑"}] }
+		export function chart(chartId, category, page){
+			return [
+				{book_url:"cb:1",title:"三体",authors:["[中] 刘慈欣"],latest_chapter:"9.5★"},
+				{book_url:"cb:2",title:"乙独享书",authors:["作者乙"]}
+			]
+		}
+		export function discover(category, page){ return chart("popular", category, page) }
+	`)
+	routePlugin := writeTestPlugin(t, "route.direct", "直连线路", `
+		export function discover(){ return [] }
+		export function search(q, page){
+			return [{book_url:"rd:santi",title:"三体",authors:["刘慈欣"],isbn:"9787536692930",format:"epub",word_count:"2.1 MB"}]
+		}
+		export function download(ref, dest){ return {path: dest, format: "epub"} }
+	`)
+	for _, pkg := range []string{chartA, chartB, routePlugin} {
+		if _, err := c.Local.InstallPlugin(t.Context(), plugin.InstallRequest{Path: pkg}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := c.Local.SetPluginShowOnHome("route.direct", false); err != nil {
+		t.Fatal(err)
+	}
+
+	v, err := views.New(c, views.Store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := ui.NewTester(v.Build, 1320, 840)
+	defer u.Close()
+	defer v.Close()
+	u.SetTitleBar(ui.TitleBar{Height: 52, Left: 78, Bottom: 31, ControlsLeft: 18})
+
+	// Default multi-source leaderboard renders weighted fusion (综合排行榜) with 2 榜融合 badge.
+	waitFor(t, u, func() bool {
+		return u.HasText("综合排行榜") && u.HasText("2 榜融合") && u.HasText("三体")
+	})
+
+	// Clicking the fused chart-only book opens detail sheet, displays chart attributions,
+	// and automatically resolves the matching downloadable route from 直连线路.
+	if err := u.Click("三体（全三册）"); err != nil {
+		if err2 := u.Click("三体"); err2 != nil {
+			t.Fatalf("click fused book: %v / %v", err, err2)
+		}
+	}
+	waitFor(t, u, func() bool {
+		return u.HasText("上榜来源 · 权重融合") && u.HasText("直连线路")
+	})
+	u.Key(0, ui.KeyEscape)
+
+	// Settings displays role badges (排行榜发现 / 书源线路) and weight chips (权重).
+	if err := u.Click("设置"); err != nil {
+		t.Fatalf("open settings: %v", err)
+	}
+	waitFor(t, u, func() bool {
+		return u.HasText("排行榜发现") && u.HasText("书源线路") && u.HasText("权重 1x")
+	})
 }
 
 func TestReaderOpensInDedicatedWindow(t *testing.T) {
@@ -822,7 +919,7 @@ func TestZeroUIPluginAuthFlowInSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Local.Close()
-	if err := EnsureBundledPlugins(c.Local, dir); err != nil {
+	if err := EnsureBundledPlugin(c.Local, dir, "noctua.zlibrary"); err != nil {
 		t.Fatalf("install zlibrary fixture: %v", err)
 	}
 

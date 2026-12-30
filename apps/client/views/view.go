@@ -103,6 +103,9 @@ type View struct {
 	magDetail                     *magBook
 	magSearchHits                 []model.SourceBook
 	magSearching                  bool
+	magRoutes                     *model.BookRoutesResult
+	magRoutesKey                  string
+	magRoutesLoading              bool
 	command                       bool
 	cmdScope                      string
 	settingsTab                   int
@@ -125,6 +128,7 @@ type View struct {
 	rankSourceID                  string
 	rankChartID                   string
 	rankChartBooks                []model.SourceBook
+	rankUnifiedBooks              []model.MergedBook
 	rankChartKey                  string
 	homeAgg                       source.AggregateResult
 	homeAggKey                    string

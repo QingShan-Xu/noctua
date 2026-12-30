@@ -291,6 +291,25 @@ func (v *View) sourceSettings() {
 						v.icon("globe", 14, p.AccentInk)
 						txt(sc.Name, 13.5, p.Ink).Style(grow, s.FontWeight(s.Medium))
 						txt(strings.ToUpper(string(sc.Kind)), 10.5, p.Subtle).Style(s.Font(design.Roman))
+						sw := sc.ChartWeight()
+						v.chip(fmt.Sprintf("权重 %.2gx", sw), sw > 1.0, func() {
+							steps := []float64{0.5, 0.75, 1.0, 1.5, 2.0}
+							next := steps[0]
+							for _, stp := range steps {
+								if stp > sw+0.05 {
+									next = stp
+									break
+								}
+							}
+							v.work(func(ctx context.Context) error {
+								_, err := v.Client.SetSourceChartWeight(ctx, sc.ID, next)
+								return err
+							}, func() {
+								v.Refresh()
+								v.loadHomeSources()
+								v.loadRankChart(true)
+							})
+						})
 						v.chip("首页展示", showOnHome, func() {
 							next := !showOnHome
 							v.work(func(ctx context.Context) error {

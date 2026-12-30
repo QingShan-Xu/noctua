@@ -40,16 +40,27 @@ func (s *api) studioRoutes(m *http.ServeMux) {
 	})
 	m.HandleFunc("PATCH /api/v1/sources/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			ShowOnHome *bool `json:"show_on_home"`
+			ShowOnHome  *bool    `json:"show_on_home"`
+			ChartWeight *float64 `json:"chart_weight"`
 		}
 		if !decode(w, r, &req) {
 			return
 		}
-		if req.ShowOnHome == nil {
-			problem(w, 400, "missing show_on_home")
+		if req.ShowOnHome == nil && req.ChartWeight == nil {
+			problem(w, 400, "missing show_on_home or chart_weight")
 			return
 		}
-		v, err := s.SetSourceShowOnHome(r.PathValue("id"), *req.ShowOnHome)
+		id := r.PathValue("id")
+		var (
+			v   model.SourceConfig
+			err error
+		)
+		if req.ShowOnHome != nil {
+			v, err = s.SetSourceShowOnHome(id, *req.ShowOnHome)
+		}
+		if err == nil && req.ChartWeight != nil {
+			v, err = s.SetSourceChartWeight(id, *req.ChartWeight)
+		}
 		respond(w, v, err)
 	})
 	m.HandleFunc("GET /api/v1/sources/home", func(w http.ResponseWriter, r *http.Request) {
@@ -59,6 +70,17 @@ func (s *api) studioRoutes(m *http.ServeMux) {
 		q := r.URL.Query()
 		page, _ := strconv.Atoi(q.Get("page"))
 		v, err := s.DiscoverHomeAggregated(r.Context(), q.Get("category"), max(1, page))
+		respond(w, v, err)
+	})
+	m.HandleFunc("GET /api/v1/sources/chart", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		page, _ := strconv.Atoi(q.Get("page"))
+		v, err := s.DiscoverUnifiedChart(r.Context(), q.Get("chart"), q.Get("category"), max(1, page))
+		respond(w, v, err)
+	})
+	m.HandleFunc("GET /api/v1/sources/routes", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		v, err := s.ResolveBookRoutes(r.Context(), q.Get("title"), q.Get("author"), q.Get("isbn"))
 		respond(w, v, err)
 	})
 	m.HandleFunc("GET /api/v1/sources/search", func(w http.ResponseWriter, r *http.Request) {
