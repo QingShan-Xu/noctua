@@ -525,6 +525,7 @@ func TestManifestRejections(t *testing.T) {
 		base + `,"permissions":["network:all"]`, base + `,"permissions":["export:markdown"]`,
 		base + `,"permissions":["network:https","network:https"]`, base + `,"id":"second"`,
 		base + `,"permissions":null`, base + `,"unexpected":false`, base + `,"sha256":"bad"`,
+		base + `,"ui":"ui/index.html"`, base + `,"permissions":["ui:webview"]`,
 	} {
 		if _, err := ValidatePluginManifest([]byte(bad + "}")); err == nil {
 			t.Fatal("accepted", bad)

@@ -52,11 +52,11 @@ var Light = Palette{
 }
 
 var Dark = Palette{
-	Base:       s.Hex("#16161A"),
+	Base:       s.Hex("#101012"),
 	Chrome:     s.Hex("#101012"),
-	Layer:      s.Hex("#1C1C22"),
-	Elevated:   s.Hex("#24242C"),
-	Active:     s.Hex("#2C2C35"),
+	Layer:      s.Hex("#18181D"),
+	Elevated:   s.Hex("#22222A"),
+	Active:     s.Hex("#2B2B35"),
 	Ink:        s.Hex("#F3F3F5"),
 	Muted:      s.Hex("#9A9AA4"),
 	Subtle:     s.Hex("#6C6C76"),

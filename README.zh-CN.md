@@ -26,9 +26,10 @@ Noctua 以纯 Go 核心引擎为底座，搭配苹果官方 SwiftUI 原生客户
 | [`apps/client/`](./apps/client/) | 面向 Windows / Linux / Android 的 MyGo GPU 客户端与原生桥接 |
 | [`apps/server/`](./apps/server/README.md) | 独立运行的 Noctua Server（HTTP/SSE API、OPDS 1.2/2.0、Sync 服务，单二进制与 Docker） |
 | [`apps/web/`](./apps/web/) | Astro 官网落地页、文档站与浏览器/离线 Web 阅读端 |
-| [`plugins/noctua/`](./plugins/noctua/README.md) | 插件 Manifest JSON Schema、协议文档与可运行示例 |
-| [`internal/`](./internal/) | 复用的纯 Go 底层包（`ebookmeta`、`metasource`、`weread`、`zlib`、`guard`） |
+| [`plugins/noctua/`](./plugins/noctua/) | 插件 Manifest JSON Schema 与内置插件包 |
+| [`internal/`](./internal/) | 复用的纯 Go 底层包（`ebookmeta`、`metasource`、`weread`、`guard`） |
 | [`docs/DESIGN.md`](./docs/DESIGN.md) | 产品与技术架构设计方案 |
+| [`docs/plugin-architecture.md`](./docs/plugin-architecture.md) | 插件体系架构、安全隔离模型与协议规范 |
 
 ## 快速开始
 
@@ -65,4 +66,4 @@ node --test plugins/noctua/examples.test.mjs
 
 本项目采用 [MIT License](./LICENSE) 开源协议。
 
-`internal/` 目录下复用的纯 Go 底层包（`ebookmeta`、`metasource`、`weread`、`zlib` 与 `guard`）源自 **[heartleo/zlib](https://github.com/heartleo/zlib)**（MIT License）。
+`internal/` 目录下复用的纯 Go 底层包（`ebookmeta`、`metasource`、`weread` 与 `guard`）源自 **[heartleo/zlib](https://github.com/heartleo/zlib)**（MIT License）。

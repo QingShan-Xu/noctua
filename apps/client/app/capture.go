@@ -20,6 +20,9 @@ func Capture(client *data.Client, dir string) error {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err
 	}
+	if client.Local != nil {
+		_ = Seed(client.Local, client.Dir)
+	}
 	v, err := views.New(client, views.Home)
 	if err != nil {
 		return err
@@ -60,6 +63,210 @@ func Capture(client *data.Client, dir string) error {
 	for start := time.Now(); v.CoversLoading() && time.Since(start) < 12*time.Second; {
 		time.Sleep(40 * time.Millisecond)
 		t.Frame()
+	}
+
+	if os.Getenv("NOCTUA_HOME_BLOCKS_AUDIT") == "1" {
+		v.SetIconStyle(design.IconLayered)
+		v.Dark.Set(true)
+		v.Navigate(views.Home)
+		t.Frame()
+		if err = shot("block-01-initial"); err != nil {
+			return err
+		}
+		// 1. Change ONLY Block 1 (Left Book Showcase -> slide 3: 三体)
+		if err = click("封面 3"); err != nil {
+			return err
+		}
+		t.Frame()
+		if err = shot("block-02-left-changed"); err != nil {
+			return err
+		}
+		// 2. Change ONLY Block 2 (书摘 -> next quote)
+		if err = click("下一条书摘"); err != nil {
+			return err
+		}
+		t.Frame()
+		if err = shot("block-03-quote-changed"); err != nil {
+			return err
+		}
+		// 3. Change ONLY Block 3 (精选推荐 -> page 2/3)
+		if err = click("下一组推荐"); err != nil {
+			return err
+		}
+		t.Frame()
+		if err = shot("block-04-featured-paged"); err != nil {
+			return err
+		}
+		// 4. Change ONLY Block 4 (大家在读 -> scroll right)
+		if err = click("向右滑动大家在读"); err != nil {
+			return err
+		}
+		t.Frame()
+		if err = shot("block-05-reading-scrolled"); err != nil {
+			return err
+		}
+		return nil
+	}
+
+	if os.Getenv("NOCTUA_FULL_AUDIT") == "1" {
+		v.SetIconStyle(design.IconLayered)
+		v.Dark.Set(true)
+		v.Navigate(views.Home)
+		t.Frame()
+		if err = shot("01-home-dark"); err != nil {
+			return err
+		}
+		// Open book detail drawer from Home
+		if err = click("详情"); err == nil {
+			t.Frame()
+			if err = shot("08-detail-drawer-dark"); err != nil {
+				return err
+			}
+			t.Key(0, ui.KeyEscape)
+			t.Frame()
+		}
+		// Store (书库)
+		if err = click("书库"); err != nil {
+			return err
+		}
+		t.Frame()
+		for start := time.Now(); v.CoversLoading() && time.Since(start) < 6*time.Second; {
+			time.Sleep(40 * time.Millisecond)
+			t.Frame()
+		}
+		if err = shot("02-store-dark"); err != nil {
+			return err
+		}
+		// Shelf (书架)
+		if err = click("书架"); err != nil {
+			return err
+		}
+		t.Frame()
+		if err = shot("03-shelf-dark"); err != nil {
+			return err
+		}
+		// Create a real highlight + note so Notes (笔记) renders populated content, and capture Reader HUD too
+		if err = click("首页"); err == nil {
+			if err = click("继续阅读"); err == nil && v.Reader != nil {
+				t.Key(0, ui.KeyLeft)
+				t.ClickAt(ui.Point{X: 660, Y: 420})
+				t.Advance(time.Second)
+				_ = click("Aa")
+				_ = click("True Night")
+				_ = shot("10-reader-dark-hud")
+				t.ClickAt(ui.Point{X: 660, Y: 420})
+				t.Advance(time.Second)
+				pg, _ := v.Reader.CurrentPage()
+				if len(pg.Lines) > 2 && len(pg.Lines[1].Runs) > 4 {
+					runs := pg.Lines[1].Runs
+					s0, s1 := runs[0], runs[min(9, len(runs)-1)]
+					t.Drag(ui.Point{X: float32(s0.X + 3), Y: float32(s0.Y + 5)}, ui.Point{X: float32(s1.X + 3), Y: float32(s1.Y + 5)})
+					_ = click("划线")
+				}
+				if len(pg.Lines) > 2 && len(pg.Lines[2].Runs) > 6 {
+					runs := pg.Lines[2].Runs
+					s0, s1 := runs[0], runs[min(18, len(runs)-1)]
+					t.Drag(ui.Point{X: float32(s0.X + 3), Y: float32(s0.Y + 5)}, ui.Point{X: float32(s1.X + 3), Y: float32(s1.Y + 5)})
+					if click("想法") == nil {
+						t.Type("从一尾鱼到一只大鹏，视角也随之展开。")
+						_ = click("保存想法")
+					}
+				}
+				t.Key(0, ui.KeyEscape)
+				t.Frame()
+			}
+		}
+		// Notes (笔记)
+		if err = click("笔记"); err != nil {
+			return err
+		}
+		t.Frame()
+		if err = shot("04-notes-dark"); err != nil {
+			return err
+		}
+		// Settings (设置: 书源与净化 + 外观与阅读)
+		if err = click("设置"); err != nil {
+			return err
+		}
+		t.Frame()
+		if err = shot("05-settings-sources-dark"); err != nil {
+			return err
+		}
+		if err = click("外观与阅读"); err != nil {
+			return err
+		}
+		t.Frame()
+		if err = shot("06-settings-appearance-dark"); err != nil {
+			return err
+		}
+		// Light mode check on Settings
+		v.Dark.Set(false)
+		t.Frame()
+		if err = shot("09-settings-light"); err != nil {
+			return err
+		}
+		v.Dark.Set(true)
+		t.Frame()
+		// Command Palette (⌘K)
+		t.Key(ui.Cmd, ui.KeyK)
+		t.Type("北冥")
+		for start := time.Now(); t.HasText("当前分类没有匹配结果") && time.Since(start) < 3*time.Second; {
+			time.Sleep(15 * time.Millisecond)
+			t.Frame()
+		}
+		if err = shot("07-cmdk-dark"); err != nil {
+			return err
+		}
+		t.Key(0, ui.KeyEscape)
+		return nil
+	}
+
+	if os.Getenv("NOCTUA_FINAL_PREVIEW") == "1" {
+		v.SetIconStyle(design.IconLayered)
+		v.Dark.Set(true)
+		v.Navigate(views.Home)
+		t.Frame()
+		if err = shot("01-home-onescreen-dark"); err != nil {
+			return err
+		}
+		if err = click("封面 3"); err == nil {
+			t.Frame()
+			if err = shot("02-home-santi-dark"); err != nil {
+				return err
+			}
+		}
+		// Test horizontal scroll on 大家在读 + next page on 精选推荐
+		_ = click("下一组推荐")
+		_ = click("向右滑动大家在读")
+		t.Frame()
+		if err = shot("03-home-scrolled-dark"); err != nil {
+			return err
+		}
+		// Navigate to 书库 (Store: left categories & books + right Ranking)
+		if err = click("书库"); err != nil {
+			return err
+		}
+		t.Frame()
+		for start := time.Now(); v.CoversLoading() && time.Since(start) < 6*time.Second; {
+			time.Sleep(40 * time.Millisecond)
+			t.Frame()
+		}
+		if err = shot("04-store-dark"); err != nil {
+			return err
+		}
+		v.Dark.Set(false)
+		t.Frame()
+		if err = shot("05-store-light"); err != nil {
+			return err
+		}
+		if err = click("首页"); err != nil {
+			return err
+		}
+		t.Frame()
+		if err = shot("06-home-onescreen-light"); err != nil {
+			return err
+		}
+		return nil
 	}
 
 	if os.Getenv("NOCTUA_ICON_COMPARE") == "1" {
@@ -132,15 +339,15 @@ func Capture(client *data.Client, dir string) error {
 	t.Scroll(ui.Point{X: 560, Y: 440}, 0, -520)
 	t.Frame()
 
-	// Collapse left dock via button to verify clean distraction-free layout
-	if err = click("收起侧边栏  ⌘B"); err != nil {
+	// Hide right ranking rail via ⌘B button to verify distraction-free book gallery mode
+	if err = click("隐藏排行榜  ⌘B"); err != nil {
 		return err
 	}
 	t.Frame()
 	if err = shot("02-mygo-home-clean"); err != nil {
 		return err
 	}
-	if err = click("展开侧边栏  ⌘B"); err != nil {
+	if err = click("显示排行榜  ⌘B"); err != nil {
 		return err
 	}
 	t.Frame()

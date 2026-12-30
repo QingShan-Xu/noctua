@@ -4,12 +4,9 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/heartleo/zlib/core/assist"
@@ -21,11 +18,35 @@ import (
 func TestPluginAPI(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "demo")
-	check(t, os.MkdirAll(filepath.Join(dir, "ui"), 0700))
+	check(t, os.MkdirAll(dir, 0700))
 	const body = `
  import {writeFile,readFile} from "node:fs/promises"
  const auth={needsAuth:true,message:"Connect"}
  export async function echo(v){return v}
+ export function authStatus(){
+   const tok = noctua.secrets.get("tok")
+   return {logged_in: Boolean(tok), account: tok ? "user@example.com" : ""}
+ }
+ export function authStep(stepId, input){
+   if(!stepId){
+     return {kind:"form", step_id:"creds", submit_label:"Sign In", fields:[{name:"token", label:"Token", kind:"password", required:true}]}
+   }
+   if(stepId === "qr"){
+     return {kind:"qr", qr_data:"https://login.example/qr", poll_token:"p1", poll_interval_ms:1000}
+   }
+   if(!input || input.token !== "FAKE-TOK"){
+     return {kind:"form", step_id:"creds", message:"bad token"}
+   }
+   noctua.secrets.set("tok", input.token)
+   return {kind:"done", status: authStatus()}
+ }
+ export function authPoll(tok){
+   if(tok === "p1"){
+     noctua.secrets.set("tok", "FAKE-QR")
+     return {kind:"done", status: authStatus()}
+   }
+   return {kind:"qr", poll_token:tok}
+ }
  export function search(q,page){return q==="locked"?auth:[{title:q+page,book_url:"ref"}]}
  export function discover(c,page){return search(c,page)}
  export function getDetail(ref){return {book_url:ref,title:"Fixture"}}
@@ -37,8 +58,8 @@ func TestPluginAPI(t *testing.T) {
  }
  export async function deliver(file,meta){return {content:await readFile(file,"utf8"),meta}}
  `
-	manifest := fmt.Sprintf(`{"id":"demo","name":"Demo","version":"1.0.0","description":"Test","entrypoint":"main.js","ui":"ui/start.html","capabilities":["content_source","deliver_book"],"permissions":["storage:sandbox","ui:webview"],"sha256":"%x"}`, sha256.Sum256([]byte(body)))
-	for name, data := range map[string]string{"main.js": body, "plugin.json": manifest, "ui/start.html": `<!doctype html><html><HEAD lang="en"><script src="app.js"></script><script src="https://cdn.example/external.js"></script></head></html>`, "ui/app.js": "window.test = true;"} {
+	manifest := fmt.Sprintf(`{"id":"demo","name":"Demo","version":"1.0.0","description":"Test","entrypoint":"main.js","capabilities":["content_source","deliver_book"],"permissions":["storage:sandbox","secrets"],"sha256":"%x"}`, sha256.Sum256([]byte(body)))
+	for name, data := range map[string]string{"main.js": body, "plugin.json": manifest} {
 		check(t, os.WriteFile(filepath.Join(dir, name), []byte(data), 0600))
 	}
 	hash, err := plugin.DirectorySHA256(dir)
@@ -52,7 +73,7 @@ func TestPluginAPI(t *testing.T) {
 		t.Helper()
 		return f.request(t, method, path, body, "application/json", status, "Authorization", "Bearer fixture")
 	}
-	f.request(t, "GET", base+"?ui_token=fixture", "", "", 401)
+	f.request(t, "GET", base, "", "", 401)
 	request("GET", base+"/registry?source=../registry.json", "", 403)
 	if v := parse[[]model.PluginRegistryEntry](t, request("GET", base+"/registry?source=registry.json", "", 200)); len(v) != 1 || v[0].SHA256 != hash {
 		t.Fatal(v)
@@ -60,7 +81,7 @@ func TestPluginAPI(t *testing.T) {
 	request("POST", base+"/install", `{"path":"../demo"}`, 403)
 	req := fmt.Sprintf(`{"path":"demo","sha256":%q}`, hash)
 	info := parse[model.InstalledPlugin](t, request("POST", base+"/install", req, 201))
-	if !info.HasUI || info.UIURL != id+"/ui/" || len(info.Methods) != 6 || !info.Enabled {
+	if !info.SupportsAuth || len(info.Methods) != 9 || !info.Enabled {
 		t.Fatal(info)
 	}
 	request("POST", base+"/install", req, 409)
@@ -70,33 +91,40 @@ func TestPluginAPI(t *testing.T) {
 	if _, ok := f.app.Sources.Provider("demo"); !ok {
 		t.Fatal("missing provider")
 	}
-	f.request(t, "GET", info.UIURL+"?ui_token=wrong", "", "", 401)
-	f.request(t, "POST", id+"/call/echo?ui_token=fixture", "{}", "application/json", 401)
-	f.request(t, "GET", id+"/detail?ui_token=fixture", "", "", 401)
-	f.request(t, "GET", info.UIURL+"%2e%2e%2fmain.js?ui_token=fixture", "", "", 404)
-	request("GET", info.UIURL+"start.html", "", 200)
-	res, err := f.Client().Get(f.URL + info.UIURL + "?ui_token=fixture")
-	check(t, err)
-	defer res.Body.Close()
-	page, err := io.ReadAll(res.Body)
-	check(t, err)
-	policy := res.Header.Get("Content-Security-Policy")
-	if !strings.Contains(policy, "sandbox allow-scripts") || !strings.Contains(policy, "'nonce-") || strings.Contains(policy, "allow-same-origin") || res.Header.Get("Referrer-Policy") != "no-referrer" {
-		t.Fatal("insecure frame")
+	// Legacy /ui/ routes no longer exist.
+	request("GET", id+"/ui/", "", 404)
+
+	// Zero-UI declarative auth endpoints: status -> step (form) -> submit -> poll -> logout.
+	st := parse[model.PluginAuthStatus](t, request("GET", id+"/auth/status", "", 200))
+	if st.LoggedIn {
+		t.Fatalf("expected signed out: %+v", st)
 	}
-	if !bytes.Contains(page, []byte("window.noctuaPlugin")) || bytes.Contains(page, []byte("fixture")) || bytes.Contains(page, []byte("external.js?")) {
-		t.Fatal("bridge or token isolation")
+	step := parse[model.PluginAuthStep](t, request("POST", id+"/auth/step", `{}`, 200))
+	if step.Kind != "form" || len(step.Fields) != 1 {
+		t.Fatalf("unexpected step: %+v", step)
 	}
-	match := regexp.MustCompile(`app\.js\?ui_token=([0-9]+\.[a-f0-9]+)`).FindSubmatch(page)
-	if len(match) != 2 {
-		t.Fatal("missing scoped token")
+	done := parse[model.PluginAuthStep](t, request("POST", id+"/auth/step", `{"step_id":"creds","input":{"token":"FAKE-TOK"}}`, 200))
+	if done.Kind != "done" || done.Status == nil || !done.Status.LoggedIn {
+		t.Fatalf("unexpected done: %+v", done)
 	}
-	token := string(match[1])
-	f.request(t, "GET", info.UIURL+"app.js?ui_token="+token, "", "", 200)
-	f.request(t, "GET", base, "", "", 401, "Authorization", "Bearer "+token)
-	f.request(t, "POST", base+"/other/call/echo", "{}", "application/json", 401, "Authorization", "Bearer "+token)
-	f.request(t, "POST", id+"/acquire", "{}", "application/json", 401, "Authorization", "Bearer "+token)
-	data := f.request(t, "POST", id+"/call/echo", `{"args":[{"key":"value"}]}`, "application/json", 200, "Origin", "null", "Authorization", "Bearer "+token)
+	st = parse[model.PluginAuthStatus](t, request("GET", id+"/auth/status", "", 200))
+	if !st.LoggedIn || st.Account != "user@example.com" {
+		t.Fatalf("expected signed in status: %+v", st)
+	}
+	qrDone := parse[model.PluginAuthStep](t, request("POST", id+"/auth/poll", `{"poll_token":"p1"}`, 200))
+	if qrDone.Kind != "done" || qrDone.Status == nil || !qrDone.Status.LoggedIn {
+		t.Fatalf("unexpected poll done: %+v", qrDone)
+	}
+	outSt := parse[model.PluginAuthStatus](t, request("POST", id+"/auth/logout", `{}`, 200))
+	if outSt.LoggedIn {
+		t.Fatalf("expected logged out: %+v", outSt)
+	}
+	st = parse[model.PluginAuthStatus](t, request("GET", id+"/auth/status", "", 200))
+	if st.LoggedIn {
+		t.Fatalf("expected signed out after logout: %+v", st)
+	}
+
+	data := request("POST", id+"/call/echo", `{"args":[{"key":"value"}]}`, 200)
 	if v := parse[model.PluginCallResult](t, data); string(v.Result) != `{"key":"value"}` || v.NeedsAuth {
 		t.Fatal(v)
 	}
@@ -152,17 +180,16 @@ func TestPluginAPI(t *testing.T) {
 	if _, ok := f.app.Sources.Provider("demo"); ok {
 		t.Fatal("disabled provider")
 	}
-	request("GET", info.UIURL, "", 403)
 	request("POST", id+"/call/echo", "{}", 403)
+	request("GET", id+"/auth/status", "", 403)
 	request("PATCH", id, `{"enabled":true}`, 200)
 	request("DELETE", id, "", 204)
 	if _, ok := f.app.Sources.Provider("demo"); ok {
 		t.Fatal("uninstalled provider")
 	}
-	request("GET", info.UIURL, "", 404)
 }
 
-func TestPluginUIOpaqueOriginRequiresProof(t *testing.T) {
+func TestPluginOpaqueOriginRejected(t *testing.T) {
 	f := setup(t, server.ServerConfig{}, assist.ChatClient{})
-	f.request(t, http.MethodPost, api+"plugins/demo/call/test", "{}", "application/json", 401, "Origin", "null")
+	f.request(t, http.MethodPost, api+"plugins/demo/call/test", "{}", "application/json", 403, "Origin", "null")
 }

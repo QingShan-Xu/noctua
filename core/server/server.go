@@ -2,7 +2,6 @@
 package server
 
 import (
-	"crypto/rand"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
@@ -37,8 +36,7 @@ type ServerConfig struct {
 
 type api struct {
 	*service.App
-	cfg   ServerConfig
-	uiKey [32]byte
+	cfg ServerConfig
 }
 
 func NewHandler(app *service.App, cfg ServerConfig) http.Handler {
@@ -46,7 +44,6 @@ func NewHandler(app *service.App, cfg ServerConfig) http.Handler {
 		cfg.MaxRequestBytes = 128 << 20
 	}
 	s := &api{App: app, cfg: cfg}
-	rand.Read(s.uiKey[:])
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) { jsonOut(w, 200, map[string]string{"status": "ok"}) })
 	m.HandleFunc("GET /api/v1/events", s.events)
@@ -91,7 +88,7 @@ func NewHandler(app *service.App, cfg ServerConfig) http.Handler {
 		h.Add("Vary", "Origin")
 		origin := r.Header.Get("Origin")
 		if origin != "" {
-			if !s.allowOrigin(r, origin) && !frameOrigin(m, r) {
+			if !s.allowOrigin(r, origin) {
 				problem(w, 403, "origin denied")
 				return
 			}
@@ -112,7 +109,7 @@ func NewHandler(app *service.App, cfg ServerConfig) http.Handler {
 			}
 		}
 		bearer := cfg.Token != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+cfg.Token)) == 1
-		if (cfg.Token != "" || origin == "null") && !bearer && !s.pluginAuth(m, r) {
+		if (cfg.Token != "" || origin == "null") && !bearer {
 			h.Set("WWW-Authenticate", "Bearer")
 			problem(w, 401, "bearer token required")
 			return

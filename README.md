@@ -26,9 +26,10 @@ See [docs/DESIGN.md](./docs/DESIGN.md) for the full product and technical archit
 | [`apps/client/`](./apps/client/) | Cross-platform MyGo GPU client (Windows, Linux, Android) with native bridges |
 | [`apps/server/`](./apps/server/README.md) | Standalone Go HTTP/SSE API, OPDS 1.2/2.0, and Sync server (single binary & Docker) |
 | [`apps/web/`](./apps/web/) | Astro landing page, documentation site, and browser/PWA reader |
-| [`plugins/noctua/`](./plugins/noctua/README.md) | Plugin JSON Schema, contract documentation, and runnable plugin examples |
-| [`internal/`](./internal/) | Reused pure Go packages (`ebookmeta`, `metasource`, `weread`, `zlib`, `guard`) |
+| [`plugins/noctua/`](./plugins/noctua/) | Plugin JSON Schema and bundled plugin packages |
+| [`internal/`](./internal/) | Reused pure Go packages (`ebookmeta`, `metasource`, `weread`, `guard`) |
 | [`docs/DESIGN.md`](./docs/DESIGN.md) | Product philosophy and technical architecture specification |
+| [`docs/plugin-architecture.md`](./docs/plugin-architecture.md) | Sandboxed plugin architecture, security model, and contract specification |
 
 ## Quick Start
 
@@ -65,4 +66,4 @@ node --test plugins/noctua/examples.test.mjs
 
 Released under the [MIT License](./LICENSE).
 
-The reused pure Go packages under `internal/` (`ebookmeta`, `metasource`, `weread`, `zlib`, and `guard`) originate from **[heartleo/zlib](https://github.com/heartleo/zlib)** (MIT License).
+The reused pure Go packages under `internal/` (`ebookmeta`, `metasource`, `weread`, and `guard`) originate from **[heartleo/zlib](https://github.com/heartleo/zlib)** (MIT License).

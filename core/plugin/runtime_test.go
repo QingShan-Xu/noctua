@@ -43,8 +43,7 @@ func fixture(t *testing.T, id, body string) string {
 	t.Helper()
 	dir := t.TempDir()
 	write(t, dir, "main.mjs", body)
-	write(t, dir, "plugin.json", fmt.Sprintf(`{"id":%q,"name":"Fixture","version":"1.0.0","description":"Mock","entrypoint":"main.mjs","capabilities":["content_source","deliver_book"],"permissions":["storage:sandbox","network:http","ui:webview"],"ui":"ui/index.html","sha256":"%x"}`, id, sha256.Sum256([]byte(body))))
-	write(t, dir, "ui/index.html", "<head></head>")
+	write(t, dir, "plugin.json", fmt.Sprintf(`{"id":%q,"name":"Fixture","version":"1.0.0","description":"Mock","entrypoint":"main.mjs","capabilities":["content_source","deliver_book"],"permissions":["storage:sandbox","network:http","secrets"],"sha256":"%x"}`, id, sha256.Sum256([]byte(body))))
 	return dir
 }
 
@@ -88,7 +87,7 @@ func TestModulesAndIsolation(t *testing.T) {
 		write(t, dir, "lib/read.js", `import {Buffer} from "node:buffer"; export function text(b){return Buffer.from(b).toString()}`)
 		p, err := m.InstallFromDir(dir, "")
 		check(t, err)
-		if !slices.Contains(p.Methods, "save") || !p.HasUI || !p.Enabled {
+		if !slices.Contains(p.Methods, "save") || p.SupportsAuth || !p.Enabled {
 			t.Fatal(p)
 		}
 	}
@@ -153,24 +152,28 @@ func TestInterruptAndMemory(t *testing.T) {
 func TestPackageBoundaries(t *testing.T) {
 	m := manager(t, Options{})
 	dir := fixture(t, "demo", "export function hello(){}")
+	write(t, dir, "extra.txt", "original")
 	hash, err := DirectorySHA256(dir)
 	check(t, err)
-	write(t, dir, "ui/index.html", "changed")
+	write(t, dir, "extra.txt", "changed")
 	if _, err = m.InstallFromDir(dir, hash); err == nil {
-		t.Fatal("UI tampering accepted")
+		t.Fatal("package tampering accepted")
 	}
 	manifest := filepath.Join(dir, "plugin.json")
 	raw, err := os.ReadFile(manifest)
 	check(t, err)
-	for _, bad := range []string{"ui/../main.js", "../index.html", "ui/missing.html", "ui", "ui/folder", "/index.html"} {
-		check(t, os.MkdirAll(filepath.Join(dir, "ui", "folder"), 0700))
-		write(t, dir, "plugin.json", strings.Replace(string(raw), "ui/index.html", bad, 1))
+	// Plugins must never ship UI or request ui:webview.
+	for _, bad := range []string{
+		strings.Replace(string(raw), `"entrypoint":"main.mjs"`, `"entrypoint":"main.mjs","ui":"ui/index.html"`, 1),
+		strings.Replace(string(raw), `"secrets"`, `"ui:webview"`, 1),
+	} {
+		write(t, dir, "plugin.json", bad)
 		if _, e := reader.LoadPluginManifest(manifest); e == nil {
-			t.Fatal(bad)
+			t.Fatal("UI field or permission accepted:", bad)
 		}
 	}
 	write(t, dir, "plugin.json", string(raw))
-	if err = os.Symlink(manifest, filepath.Join(dir, "ui", "link")); err == nil {
+	if err = os.Symlink(manifest, filepath.Join(dir, "link")); err == nil {
 		if _, e := m.InstallFromDir(dir, ""); e == nil {
 			t.Fatal("symlink accepted")
 		}
@@ -496,5 +499,176 @@ func TestChartProviderNativeAndFallback(t *testing.T) {
 	check(t, err)
 	if len(charts) != 0 {
 		t.Fatalf("expected empty charts, got %+v", charts)
+	}
+}
+
+func TestSecretVaultIsolationAndAuthFlows(t *testing.T) {
+	m := manager(t, Options{AllowLoopbackForTests: true})
+
+	// 1. Plugin without "secrets" permission cannot access noctua.secrets.
+	noSecDir := t.TempDir()
+	const noSecBody = `export function hasSecrets(){ return typeof noctua.secrets !== "undefined" }`
+	write(t, noSecDir, "main.mjs", noSecBody)
+	write(t, noSecDir, "plugin.json", fmt.Sprintf(`{"id":"nosec","name":"NoSec","version":"1.0.0","description":"No secrets","entrypoint":"main.mjs","capabilities":["content_source"],"sha256":"%x"}`, sha256.Sum256([]byte(noSecBody))))
+	_, err := m.InstallFromDir(noSecDir, "")
+	check(t, err)
+	res, err := m.Call(t.Context(), "nosec", "hasSecrets")
+	check(t, err)
+	if string(res.Result) != "false" {
+		t.Fatalf("plugin without secrets permission must not see noctua.secrets: %s", res.Result)
+	}
+
+	// 2. Headless declarative form + QR poll + encrypted secret vault isolation + logout wipe.
+	p1 := install(t, m, "vault.one", `
+		import { readFileSync } from "node:fs"
+		export function authStatus() {
+			const tok = noctua.secrets.get("token")
+			return { logged_in: Boolean(tok), account: tok ? "user@example.com" : "" }
+		}
+		export function authStep(stepId, input) {
+			if (!stepId) {
+				return {
+					kind: "form",
+					step_id: "creds",
+					title: "Sign in",
+					submit_label: "Login",
+					fields: [
+						{ name: "email", label: "Email", kind: "text", required: true },
+						{ name: "pass", label: "Password", kind: "password", required: true },
+					],
+				}
+			}
+			if (stepId === "qr_start") {
+				return { kind: "qr", step_id: "qr_wait", qr_data: "https://login.example/qr/1", poll_token: "tok-1", poll_interval_ms: 1000 }
+			}
+			if (input.pass !== "fixture-secret") {
+				return { kind: "form", step_id: "creds", message: "bad pass", field_errors: { pass: "invalid" } }
+			}
+			noctua.secrets.set("token", "FAKE-TOKEN-ONE")
+			return { kind: "done", status: authStatus() }
+		}
+		export function authPoll(tok) {
+			if (tok === "tok-1") {
+				noctua.secrets.set("token", "FAKE-QR-TOKEN")
+				return { kind: "done", status: authStatus() }
+			}
+			return { kind: "qr", poll_token: tok, qr_data: "https://login.example/qr/1" }
+		}
+		export function readToken() { return noctua.secrets.get("token") }
+		export function tryReadEnc() { return readFileSync("/data/../.secrets.enc", "utf8") }
+	`)
+	if !p1.SupportsAuth {
+		t.Fatalf("expected SupportsAuth=true, got %+v", p1)
+	}
+	install(t, m, "vault.two", `export function readToken() { return noctua.secrets.get("token") }`)
+
+	st, err := m.AuthStatus(t.Context(), "vault.one")
+	check(t, err)
+	if st.LoggedIn {
+		t.Fatalf("expected signed out initially: %+v", st)
+	}
+	step, err := m.AuthStep(t.Context(), "vault.one", "", nil)
+	check(t, err)
+	if step.Kind != "form" || len(step.Fields) != 2 {
+		t.Fatalf("unexpected initial form step: %+v", step)
+	}
+	badStep, err := m.AuthStep(t.Context(), "vault.one", "creds", map[string]any{"email": "user@example.com", "pass": "wrong"})
+	check(t, err)
+	if badStep.Kind != "form" || badStep.FieldErrors["pass"] != "invalid" {
+		t.Fatalf("expected validation error: %+v", badStep)
+	}
+	doneStep, err := m.AuthStep(t.Context(), "vault.one", "creds", map[string]any{"email": "user@example.com", "pass": "fixture-secret"})
+	check(t, err)
+	if doneStep.Kind != "done" || doneStep.Status == nil || !doneStep.Status.LoggedIn || doneStep.Status.Account != "user@example.com" {
+		t.Fatalf("expected done auth step: %+v", doneStep)
+	}
+
+	// Verify encrypted at rest (ciphertext does not contain plaintext token) and isolated across plugins.
+	encBytes, err := os.ReadFile(filepath.Join(m.dir, "vault.one", secretFileName))
+	check(t, err)
+	if bytes.Contains(encBytes, []byte("FAKE-TOKEN-ONE")) {
+		t.Fatal("secret file must be encrypted, found plaintext token")
+	}
+	if _, err := m.Call(t.Context(), "vault.one", "tryReadEnc"); err == nil {
+		t.Fatal("plugin must not read .secrets.enc via node:fs")
+	}
+	otherTok, err := m.Call(t.Context(), "vault.two", "readToken")
+	check(t, err)
+	if string(otherTok.Result) != "null" {
+		t.Fatalf("plugin two leaked plugin one's secret: %s", otherTok.Result)
+	}
+
+	// QR poll flow
+	qrStep, err := m.AuthStep(t.Context(), "vault.one", "qr_start", nil)
+	check(t, err)
+	if qrStep.Kind != "qr" || qrStep.PollToken != "tok-1" {
+		t.Fatalf("unexpected qr step: %+v", qrStep)
+	}
+	qrDone, err := m.AuthPoll(t.Context(), "vault.one", qrStep.PollToken)
+	check(t, err)
+	if qrDone.Kind != "done" || qrDone.Status == nil || !qrDone.Status.LoggedIn {
+		t.Fatalf("unexpected qr poll done: %+v", qrDone)
+	}
+
+	// Logout unconditionally wipes host secrets even without a logout() export.
+	outSt, err := m.AuthLogout(t.Context(), "vault.one")
+	check(t, err)
+	if outSt.LoggedIn {
+		t.Fatalf("expected logged out: %+v", outSt)
+	}
+	afterTok, err := m.Call(t.Context(), "vault.one", "readToken")
+	check(t, err)
+	if string(afterTok.Result) != "null" {
+		t.Fatalf("secrets must be cleared on logout, got %s", afterTok.Result)
+	}
+
+	// 3. RFC 8252 System-Browser Loopback PKCE OAuth flow.
+	authSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		redirectURI := r.URL.Query().Get("redirect_uri")
+		state := r.URL.Query().Get("state")
+		if r.URL.Query().Get("code_challenge_method") != "S256" || r.URL.Query().Get("code_challenge") == "" {
+			http.Error(w, "missing PKCE", 400)
+			return
+		}
+		http.Redirect(w, r, redirectURI+"?code=FAKE-CODE&state="+state, http.StatusFound)
+	}))
+	defer authSrv.Close()
+
+	oauthDir := t.TempDir()
+	oauthBody := fmt.Sprintf(`
+		export function authStatus() { return { logged_in: Boolean(noctua.secrets.get("oauth_token")), account: "oauth-user" } }
+		export function authStep(stepId, input) {
+			if (!stepId) {
+				return { kind: "oauth", auth_url: %q, scopes: ["read"], pkce: true, callback_path: "/cb" }
+			}
+			if (stepId === "oauth_callback" && input.code === "FAKE-CODE" && input.code_verifier) {
+				noctua.secrets.set("oauth_token", "FAKE-OAUTH-TOK")
+				return { kind: "done", status: authStatus() }
+			}
+			return { kind: "error", message: "bad callback" }
+		}
+	`, authSrv.URL+"/authorize")
+	write(t, oauthDir, "main.mjs", oauthBody)
+	write(t, oauthDir, "plugin.json", fmt.Sprintf(`{"id":"oauth.demo","name":"OAuthDemo","version":"1.0.0","description":"OAuth","entrypoint":"main.mjs","capabilities":["content_source"],"permissions":["secrets","auth:oauth"],"sha256":"%x"}`, sha256.Sum256([]byte(oauthBody))))
+	_, err = m.InstallFromDir(oauthDir, "")
+	check(t, err)
+
+	oauthInit, err := m.AuthStep(t.Context(), "oauth.demo", "", nil)
+	check(t, err)
+	if oauthInit.Kind != "oauth" || !oauthInit.PKCE {
+		t.Fatalf("unexpected oauth init step: %+v", oauthInit)
+	}
+	oauthDone, err := m.StartOAuthPKCE(t.Context(), "oauth.demo", oauthInit, func(targetURL string) error {
+		go func() {
+			resp, e := http.Get(targetURL)
+			if e == nil {
+				resp.Body.Close()
+			}
+		}()
+		return nil
+	})
+	check(t, err)
+	if oauthDone.Kind != "done" || oauthDone.Status == nil || !oauthDone.Status.LoggedIn {
+		t.Fatalf("expected OAuth PKCE completion, got %+v", oauthDone)
 	}
 }

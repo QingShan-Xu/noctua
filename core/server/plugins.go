@@ -1,35 +1,19 @@
 package server
 
 import (
-	"bytes"
-	"crypto/hmac"
-	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"io"
 	"io/fs"
-	"mime"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
-	"path"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/heartleo/zlib/core/plugin"
-	"golang.org/x/net/html"
 )
 
 const (
 	pluginBase  = "/api/v1/plugins"
-	uiPattern   = "GET " + pluginBase + "/{id}/ui/{path...}"
 	callPattern = "POST " + pluginBase + "/{id}/call/{method}"
 )
 
@@ -63,6 +47,35 @@ func (s *api) pluginRoutes(m *http.ServeMux) {
 		respond(w, v, err)
 	})
 	m.HandleFunc("DELETE "+pluginBase+"/{id}", func(w http.ResponseWriter, r *http.Request) { deleted(w, s.UninstallPlugin(r.PathValue("id"))) })
+	m.HandleFunc("GET "+pluginBase+"/{id}/auth/status", func(w http.ResponseWriter, r *http.Request) {
+		v, err := s.PluginAuthStatus(r.Context(), r.PathValue("id"))
+		respond(w, v, err)
+	})
+	m.HandleFunc("POST "+pluginBase+"/{id}/auth/step", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			StepID string         `json:"step_id"`
+			Input  map[string]any `json:"input"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		v, err := s.PluginAuthStep(r.Context(), r.PathValue("id"), req.StepID, req.Input)
+		respond(w, v, err)
+	})
+	m.HandleFunc("POST "+pluginBase+"/{id}/auth/poll", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			PollToken string `json:"poll_token"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		v, err := s.PluginAuthPoll(r.Context(), r.PathValue("id"), req.PollToken)
+		respond(w, v, err)
+	})
+	m.HandleFunc("POST "+pluginBase+"/{id}/auth/logout", func(w http.ResponseWriter, r *http.Request) {
+		v, err := s.PluginAuthLogout(r.Context(), r.PathValue("id"))
+		respond(w, v, err)
+	})
 	m.HandleFunc(callPattern, func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Args []any `json:"args"`
@@ -117,7 +130,6 @@ func (s *api) pluginRoutes(m *http.ServeMux) {
 		v, err := s.DeliverWithPlugin(r.Context(), r.PathValue("id"), req.BookID)
 		respond(w, v, err)
 	})
-	m.HandleFunc(uiPattern, s.pluginUI)
 }
 
 // Keep the same filesystem boundary as book imports. A remote client must
@@ -195,184 +207,3 @@ func (s *api) install(w http.ResponseWriter, r *http.Request) {
 	}
 	jsonOut(w, 201, v)
 }
-
-// An opaque-origin frame can authenticate its own calls and subresources
-// without receiving the server bearer in the generated document.
-func (s *api) frameToken(id, expires string) string {
-	mac := hmac.New(sha256.New, s.uiKey[:])
-	io.WriteString(mac, id+"\x00"+expires)
-	return expires + "." + hex.EncodeToString(mac.Sum(nil))
-}
-
-func (s *api) validFrame(id, tok string) bool {
-	exp, _, ok := strings.Cut(tok, ".")
-	n, err := strconv.ParseInt(exp, 10, 64)
-	return ok && err == nil && n >= time.Now().Unix() && hmac.Equal([]byte(tok), []byte(s.frameToken(id, exp)))
-}
-
-func (s *api) pluginAuth(m *http.ServeMux, r *http.Request) bool {
-	if !strings.HasPrefix(r.URL.Path, pluginBase+"/") {
-		return false
-	}
-	_, pattern := m.Handler(r)
-	id, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, pluginBase+"/"), "/")
-	switch pattern {
-	case uiPattern:
-		if r.Method != http.MethodGet {
-			return false
-		}
-		token := r.URL.Query().Get("ui_token")
-		return s.cfg.Token != "" && subtle.ConstantTimeCompare([]byte(s.cfg.Token), []byte(token)) == 1 || s.validFrame(id, token)
-	case callPattern:
-		tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		return ok && s.validFrame(id, tok)
-	}
-	return false
-}
-
-func frameOrigin(m *http.ServeMux, r *http.Request) bool {
-	if r.Header.Get("Origin") != "null" {
-		return false
-	}
-	probe := *r
-	if r.Method == http.MethodOptions {
-		probe.Method = r.Header.Get("Access-Control-Request-Method")
-	}
-	_, pattern := m.Handler(&probe)
-	return pattern == callPattern || pattern == uiPattern
-}
-
-func (s *api) pluginUI(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	info, err := s.Plugins.Get(id)
-	if err != nil {
-		fail(w, err)
-		return
-	}
-	root, err := s.Plugins.OpenUIRoot(id)
-	if err != nil {
-		fail(w, err)
-		return
-	}
-	defer root.Close()
-	name := r.PathValue("path")
-	entry := strings.TrimPrefix(info.Manifest.UI, "ui/")
-	if name == "" {
-		name = entry
-	}
-	if !fs.ValidPath(name) || strings.ContainsAny(name, "\\:") {
-		http.NotFound(w, r)
-		return
-	}
-	f, err := root.Open(filepath.FromSlash(name))
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() {
-		http.NotFound(w, r)
-		return
-	}
-	nonce := rand.Text()
-	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self' 'nonce-"+nonce+"'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'")
-	if name != entry {
-		if mt := mime.TypeByExtension(path.Ext(name)); mt != "" {
-			w.Header().Set("Content-Type", mt)
-		}
-		http.ServeContent(w, r, name, st.ModTime(), f)
-		return
-	}
-	token := s.frameToken(id, strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))
-	// Browser navigation must shed the full query credential before any
-	// plugin script can observe location.search.
-	if s.cfg.Token != "" && r.Header.Get("Sec-Fetch-Mode") == "navigate" && subtle.ConstantTimeCompare([]byte(s.cfg.Token), []byte(r.URL.Query().Get("ui_token"))) == 1 {
-		http.Redirect(w, r, info.UIURL+"?ui_token="+token, http.StatusFound)
-		return
-	}
-	cfg, _ := json.Marshal(map[string]string{"id": id, "token": token, "base": pluginBase + "/" + id + "/call/"})
-	body, err := bridgeHTML(f, nonce, string(cfg), info.UIURL+strings.TrimPrefix(path.Dir(entry)+"/", "./"), token)
-	if err != nil {
-		fail(w, err)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Write(body)
-}
-
-// Only relative resources inside this package receive the scoped token.
-// A tokenizer keeps markup in strings, comments and inline scripts intact.
-func bridgeHTML(r io.Reader, nonce, cfg, base, token string) ([]byte, error) {
-	z := html.NewTokenizer(r)
-	var body bytes.Buffer
-	bridge := "<script nonce=\"" + nonce + "\">(" + bridgeJS + ")(" + cfg + ")</script>"
-	injected := false
-	for {
-		kind := z.Next()
-		if kind == html.ErrorToken {
-			if !errors.Is(z.Err(), io.EOF) {
-				return nil, z.Err()
-			}
-			if !injected {
-				return append([]byte(bridge), body.Bytes()...), nil
-			}
-			return body.Bytes(), nil
-		}
-		if kind != html.StartTagToken && kind != html.SelfClosingTagToken {
-			body.Write(z.Raw())
-			continue
-		}
-		t := z.Token()
-		for i, a := range t.Attr {
-			if a.Key != "src" && !(t.Data == "link" && a.Key == "href") {
-				continue
-			}
-			u, err := url.Parse(strings.TrimPrefix(a.Val, "./"))
-			if err != nil || u.IsAbs() || u.Host != "" || !fs.ValidPath(u.Path) || strings.ContainsAny(u.Path, "\\:") {
-				continue
-			}
-			u.Path = base + u.Path
-			q := u.Query()
-			q.Set("ui_token", token)
-			u.RawQuery = q.Encode()
-			t.Attr[i].Val = u.String()
-		}
-		if t.Data == "script" && slices.IndexFunc(t.Attr, func(a html.Attribute) bool { return a.Key == "src" }) < 0 {
-			t.Attr = append(t.Attr, html.Attribute{Key: "nonce", Val: nonce})
-		}
-		body.WriteString(t.String())
-		if t.Data == "head" && !injected {
-			body.WriteString(bridge)
-			injected = true
-		}
-	}
-}
-
-const bridgeJS = `function({id,token,base}){
- const post=(event,payload)=>{
-  const message={type:"noctua-plugin",plugin_id:id,event,payload};
-  window.webkit?.messageHandlers?.noctua?.postMessage(message);
-  if(parent!==window) parent.postMessage(message,"*");
- };
- function proxy(method,args){
-  return new Promise((resolve,reject)=>{
-   const channel=new MessageChannel();
-   const timer=setTimeout(()=>{channel.port1.close();reject(Error("RPC timeout"))},60000);
-   channel.port1.onmessage=({data})=>{
-    clearTimeout(timer); channel.port1.close();
-    if(data.error)reject(Error(data.error));else resolve(data.result);
-   };
-   parent.postMessage({type:"noctua-plugin-call",plugin_id:id,method,args},"*",[channel.port2]);
-  });
- }
- window.noctuaPlugin=Object.freeze({notify:post,async call(method,...args){
-  if(!method || method==="." || method===".." || method.includes("/")) throw Error("Invalid method");
-  if(window.__NOCTUA_PROXY__ && parent!==window)return proxy(method,args);
-  const headers={"Content-Type":"application/json",Authorization:"Bearer "+(window.__NOCTUA_TOKEN__||token)};
-  const res=await fetch(base+encodeURIComponent(method),{method:"POST",headers,body:JSON.stringify({args})});
-  const value=await res.json();
-  if(!res.ok)throw Error(value.message||value.error);
-  return value.result;
- }});
-}`

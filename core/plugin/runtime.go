@@ -27,6 +27,7 @@ type Options struct {
 	MemoryLimit           int64
 	Timeout               time.Duration
 	Proxy                 string
+	VaultKey              []byte
 	AllowLoopbackForTests bool
 }
 
@@ -134,7 +135,44 @@ func (m *Manager) invoke(parent context.Context, p *installed, method string, ar
 		return out, err
 	}
 	defer web.Close()
-	if err = rt.SetGlobal("noctua", map[string]string{"pluginId": manifest.ID, "dataDir": "/data"}); err != nil {
+	noctuaObj := map[string]any{
+		"pluginId": manifest.ID,
+		"dataDir":  "/data",
+	}
+	if has("secrets") && m.secrets != nil {
+		pid := manifest.ID
+		noctuaObj["secrets"] = map[string]any{
+			"get": moejs.NativeFunc(func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+				if len(args) < 1 || !args[0].IsString() {
+					return moejs.Null(), errors.New("secrets.get requires a string key")
+				}
+				val, ok, err := m.secrets.Get(pid, args[0].String())
+				if err != nil {
+					return moejs.Null(), err
+				}
+				if !ok {
+					return moejs.Null(), nil
+				}
+				return moejs.String(val), nil
+			}),
+			"set": moejs.NativeFunc(func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+				if len(args) < 2 || !args[0].IsString() || !args[1].IsString() {
+					return moejs.Undefined(), errors.New("secrets.set requires string key and value")
+				}
+				return moejs.Undefined(), m.secrets.Set(pid, args[0].String(), args[1].String())
+			}),
+			"delete": moejs.NativeFunc(func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+				if len(args) < 1 || !args[0].IsString() {
+					return moejs.Undefined(), errors.New("secrets.delete requires a string key")
+				}
+				return moejs.Undefined(), m.secrets.Delete(pid, args[0].String())
+			}),
+			"clear": moejs.NativeFunc(func(_ *moejs.Realm, _ moejs.Value, _ []moejs.Value) (moejs.Value, error) {
+				return moejs.Undefined(), m.secrets.Clear(pid)
+			}),
+		}
+	}
+	if err = rt.SetGlobal("noctua", noctuaObj); err != nil {
 		return out, err
 	}
 	var v moejs.Value

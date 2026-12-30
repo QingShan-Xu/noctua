@@ -79,6 +79,42 @@ func (a *App) CallPlugin(ctx context.Context, id, method string, args ...any) (m
 	return a.Plugins.Call(ctx, id, method, args...)
 }
 
+func (a *App) PluginAuthStatus(ctx context.Context, id string) (model.PluginAuthStatus, error) {
+	return a.Plugins.AuthStatus(ctx, id)
+}
+
+func (a *App) PluginAuthStep(ctx context.Context, id, stepID string, input map[string]any) (model.PluginAuthStep, error) {
+	step, err := a.Plugins.AuthStep(ctx, id, stepID, input)
+	if err == nil && step.Kind == "done" {
+		a.events.emit(Event{Type: "source:updated", ID: id})
+	}
+	return step, err
+}
+
+func (a *App) PluginAuthPoll(ctx context.Context, id, pollToken string) (model.PluginAuthStep, error) {
+	step, err := a.Plugins.AuthPoll(ctx, id, pollToken)
+	if err == nil && step.Kind == "done" {
+		a.events.emit(Event{Type: "source:updated", ID: id})
+	}
+	return step, err
+}
+
+func (a *App) PluginAuthLogout(ctx context.Context, id string) (model.PluginAuthStatus, error) {
+	st, err := a.Plugins.AuthLogout(ctx, id)
+	if err == nil {
+		a.events.emit(Event{Type: "source:updated", ID: id})
+	}
+	return st, err
+}
+
+func (a *App) PluginStartOAuth(ctx context.Context, id string, step model.PluginAuthStep, openBrowser func(string) error) (model.PluginAuthStep, error) {
+	res, err := a.Plugins.StartOAuthPKCE(ctx, id, step, openBrowser)
+	if err == nil && res.Kind == "done" {
+		a.events.emit(Event{Type: "source:updated", ID: id})
+	}
+	return res, err
+}
+
 func (a *App) SearchPlugin(ctx context.Context, id, q string, page int) ([]model.SourceBook, error) {
 	p, err := a.Plugins.Provider(id)
 	if err != nil {
