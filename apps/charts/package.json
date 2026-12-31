@@ -1,0 +1,37 @@
+{
+  "name": "noctua-charts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "cf-typegen": "wrangler types",
+    "db:local": "wrangler d1 migrations apply DB --local",
+    "dev": "pnpm run db:local && vite",
+    "build": "vite build",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.client.json",
+    "push-snapshot": "node scripts/push-snapshot.mjs"
+  },
+  "dependencies": {
+    "chinese-conv": "^4.1.1",
+    "hono": "^4",
+    "lucide-react": "^1.96.0",
+    "node-html-parser": "^9.0.25",
+    "react": "^19",
+    "react-dom": "^19"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.72.4",
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@tailwindcss/vite": "^4",
+    "@types/node": "^26",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^6",
+    "prettier": "^3",
+    "tailwindcss": "^4",
+    "typescript": "5.9.3",
+    "vite": "^8",
+    "vitest": "^5",
+    "wrangler": "^4.177.0"
+  }
+}
